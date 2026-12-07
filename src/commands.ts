@@ -112,6 +112,9 @@ export const HOTKEYS = [
    '@: mention a project file; Tab on a path completes it',
    '!command, !!command: run in omo\'s shell (!! keeps the output from the model)',
    'Ctrl+L: model picker (Alt+←/→ for thinking)',
+   'Ctrl+P: next model; Shift+Tab: next thinking level',
+   'Ctrl+G: edit the draft in $VISUAL/$EDITOR (else a Tern file block)',
+   '? (empty draft), /hotkeys: this list',
    'Ctrl+C: interrupt, else clear the draft, else quit',
    'Ctrl+D (empty draft), /exit: quit',
 ].join('\n');

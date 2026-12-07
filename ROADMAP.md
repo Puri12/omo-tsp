@@ -114,7 +114,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    | --- | --- | --- | --- |
    | 1 | `/compact [지시]` | context 수동 compaction | `compact` |
    | 2 | `/rename`, `/name <이름>` | 세션 이름 변경 | `set_session_name` |
-   | 3 | `/thinking [단계]` | thinking 단계 변경 | `set_thinking_level` (지금은 Ctrl+L picker로만 가능) |
+   | 3 | `/thinking [단계]` | thinking 단계 변경 | `set_thinking_level` |
    | 4 | `/copy` | 마지막 답변 복사 | `get_last_assistant_text` |
    | 5 | `/session` | 세션 파일·ID·메시지·토큰·비용 표시 | `get_state` + `get_session_stats` |
    | 6 | `/fork` | 이전 질문에서 새 세션 만들기 | `get_fork_messages` + `fork` |
@@ -173,9 +173,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      테스트로 고정하면 동작이 아닌 문장을 검사하게 됩니다. 시나리오 이름의 기준은 `test/fixtures/fake-omo.ts`의
      `SCENARIOS`이고, 시나리오를 바꾸는 커밋에서 표도 함께 고칩니다
 3. **키 단축**
-   - [ ] Shift+Tab thinking 단계 순환, Ctrl+P 모델 순환
-   - [ ] Ctrl+G 외부 편집기로 입력
-   - [ ] 빈 입력창에서 `?` 단축키 overlay
+   - [x] Shift+Tab thinking 단계 순환(`cycle_thinking_level`), Ctrl+P 모델 순환(`cycle_model`). omo TUI와 같이
+     Ctrl+P는 scoped model(`/scoped-models`, `enabledModels`)만 돌며, 없으면 그 이유를 notice로 알림
+   - [x] Ctrl+G 외부 편집기로 입력: `$VISUAL`/`$EDITOR`를 Tern 오른쪽 split에서 열고(없으면 `tern open --wait`),
+     닫히면 파일 내용을 입력창에 넣습니다. 실제 QA: nvim에서 고친 내용이 입력창에 반영, 임시 파일 삭제 확인
+   - [x] 빈 입력창에서 `?` 단축키 overlay(`/hotkeys`, `/help`도 같은 목록)
 4. **그림 표시**
    - [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
    - [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시

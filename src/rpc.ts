@@ -130,6 +130,16 @@ export class OmoRpc {
       return this.#request({ type: 'set_thinking_level', level });
    }
 
+   /** The next model (`{ model, thinkingLevel }`), or null when only one is available. */
+   cycleModel(): Promise<unknown> {
+      return this.#request({ type: 'cycle_model' });
+   }
+
+   /** The next thinking level (`{ level }`), or null when the model does not think. */
+   cycleThinkingLevel(): Promise<unknown> {
+      return this.#request({ type: 'cycle_thinking_level' });
+   }
+
    switchSession(sessionPath: string): Promise<unknown> {
       return this.#request({ type: 'switch_session', sessionPath });
    }

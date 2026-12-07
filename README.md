@@ -155,6 +155,9 @@ For the local Tern shortcut, the shell function routes session options such as `
 | `@` | File picker over the project's files and folders; a picked folder opens the next level |
 | Tab (on a path) | Completes a path-like word (`src/ma`, `./RE`, `~/`); several matches open a list |
 | Ctrl+L | Model picker: type to search, Alt+←/→ for thinking, Enter to switch |
+| Ctrl+P, Shift+Tab | Next scoped model, next thinking level |
+| Ctrl+G | Edit the draft in `$VISUAL`/`$EDITOR` in a Tern split (else a Tern file block) |
+| `?` (empty draft), `/hotkeys` | Keyboard shortcut list |
 | `/sessions`, `/resume` | Session picker: the saved sessions of this folder, newest first; Enter opens one |
 | `/new` | Start a new session |
 | `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo's session commands, run through rpc; `/copy` copies through OSC 52 |

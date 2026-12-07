@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { execFile, spawn } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { connect, type Key, type TspEvent } from '@stencil-hq/tern';
 import pkg from '../package.json' with { type: 'json' };
 import { editDraft, type Editable } from './draft.ts';
@@ -387,6 +389,54 @@ if (!session) {
       schedule();
    };
 
+   const openHotkeys = (): void => {
+      const items = HOTKEYS.split('\n').map((line, at) => {
+         const split = line.indexOf(': ');
+         return { id: String(at), label: line.slice(0, split), detail: line.slice(split + 2) };
+      });
+      picker = listPicker('hotkeys', items);
+   };
+
+   const cycleModel = async (): Promise<void> => {
+      const result = (await rpc?.cycleModel()) as { model?: { provider?: string; id?: string; name?: string }; thinkingLevel?: string } | null;
+      if (!result?.model?.provider || !result.model.id)
+         return void notice(transcript, 'Ctrl+P cycles through the scoped models, and none are set. Scope them with /scoped-models in plain omo (the enabledModels setting), or pick any model with Ctrl+L.', 'warning');
+      transcript.model = { provider: result.model.provider, id: result.model.id, name: result.model.name };
+      if (result.thinkingLevel) transcript.thinking = result.thinkingLevel;
+   };
+
+   const cycleThinking = async (): Promise<void> => {
+      const result = (await rpc?.cycleThinkingLevel()) as { level?: string } | null;
+      if (!result?.level) return void notice(transcript, 'This model has no thinking levels.', 'warning');
+      transcript.thinking = result.level;
+   };
+
+   /**
+    * Ctrl+G: the draft in a file beside this block, in `$VISUAL`/`$EDITOR` (a terminal editor, so in a Tern split)
+    * or else in a Tern file block; what the file holds when the editor closes becomes the draft.
+    */
+   const editExternally = async (): Promise<void> => {
+      const file = join(tmpdir(), `omo-tsp-draft-${process.pid}-${Date.now()}.md`);
+      await Bun.write(file, draft.text);
+      const tern = process.env.TERN_EXE ?? 'tern';
+      const editor = process.env.VISUAL || process.env.EDITOR;
+      const pane = process.env.TERN_PANE;
+      try {
+         if (editor && pane) {
+            const split = Bun.spawn([tern, 'split', pane, 'right', '--json', '--', 'sh', '-c', `${editor} "$1"`, 'sh', file], { stdout: 'pipe', stderr: 'pipe' });
+            const out = await new Response(split.stdout).text();
+            const block = (JSON.parse(out.slice(out.indexOf('{'))) as { block?: unknown }).block;
+            await Bun.spawn([tern, 'wait', String(block)], { stdout: 'ignore', stderr: 'ignore' }).exited;
+         } else await Bun.spawn([tern, 'open', '--split', 'right', '--wait', file], { stdout: 'ignore', stderr: 'ignore' }).exited;
+         remember(COMPOSER_ID, draft);
+         draft.text = (await Bun.file(file).text()).replace(/\n$/, '');
+         draft.cursor = draft.text.length;
+      } finally {
+         await unlink(file).catch(() => undefined);
+         schedule();
+      }
+   };
+
    /** Tab on a path-like word: one match completes it, several open the list. */
    const completePath = (): void => {
       const token = commandToken(draft.text, draft.cursor, true);
@@ -536,7 +586,7 @@ if (!session) {
             return;
          }
          case 'hotkeys':
-            return void notice(transcript, HOTKEYS);
+            return openHotkeys();
          case 'tui-only':
             return void notice(transcript, `/${command.command} works only in omo's own terminal screen. Run \`command omo\` in a terminal for it.`, 'warning');
       }
@@ -683,12 +733,20 @@ if (!session) {
          return send(draft.text, true);
       } else if (key.name === 'up' && key.alt && transcript.queue.length) {
          restoreQueue().catch(report('Restoring queued messages'));
+      } else if (key.name === 'tab' && key.shift && !picker) {
+         cycleThinking().catch(report('Changing the thinking level')).finally(schedule);
       } else if (key.name === 'tab' && !key.shift && !picker) {
          completePath();
          return true;
+      } else if (key.ctrl && key.name === 'p') {
+         cycleModel().catch(report('Switching the model')).finally(schedule);
+      } else if (key.ctrl && key.name === 'g') {
+         editExternally().catch(report('Editing the draft'));
       } else if (key.name === 'up' && !draft.text && history.length) {
          draft.text = history.at(-1) ?? '';
          draft.cursor = draft.text.length;
+      } else if (key.text === '?' && !draft.text && !picker) {
+         openHotkeys();
       } else {
          edit(COMPOSER_ID, draft, key);
       }
@@ -701,6 +759,11 @@ if (!session) {
       if (event.ev === 'edit') {
          const field = fieldOf(event.id);
          if (!field || event.len !== field.text.length) return true;
+         // `?` typed into an empty composer opens the shortcut list instead, as in omo's TUI.
+         if (field === draft && !draft.text && event.text === '?' && !picker) {
+            openHotkeys();
+            return true;
+         }
          remember(event.id, field);
          field.text = field.text.slice(0, event.from) + event.text + field.text.slice(event.to);
          field.cursor = event.cursor;

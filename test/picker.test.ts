@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Key } from '@stencil-hq/tern';
-import { choicePicker, commandPicker, commandToken, completeCommand, modelPicker, pathPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
+import { choicePicker, commandPicker, commandToken, completeCommand, listPicker, modelPicker, pathPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
 
 const lead = (query: string) => ({ kind: 'command' as const, query, start: 0, end: query.length + 1, inline: false });
 
@@ -91,6 +91,14 @@ describe('choice picker', () => {
       const bare = choicePicker('eni', 'ENI', [{ id: 'on', label: 'on' }]);
       pickerKey(bare, key('down'));
       expect(pickerKey(bare, key('enter'))).toEqual({ type: 'run', text: '/eni' });
+   });
+});
+
+describe('shortcut list', () => {
+   test('is only read: Enter or the Close action closes it', () => {
+      const picker = listPicker('hotkeys', [{ id: '0', label: 'Ctrl+P', detail: 'next model' }]);
+      expect(pickerKey(picker, key('enter'))).toEqual({ type: 'close' });
+      expect(pickerEvent(picker, { ev: 'action', act: 'choose' })).toEqual({ type: 'close' });
    });
 });
 

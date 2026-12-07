@@ -62,13 +62,14 @@ export interface SessionPicker {
    current?: string;
 }
 
-export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust';
+export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust' | 'hotkeys';
 
 const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; action: string; empty: string }>> = {
    session: { title: 'Sessions', noun: 'sessions', action: 'Open', empty: 'No saved sessions in this folder' },
    fork: { title: 'Fork from a prompt', noun: 'prompts', action: 'Fork', empty: 'No prompt to fork from yet' },
    tree: { title: 'Session tree', noun: 'entries', action: 'Go here', empty: 'The session is empty' },
    trust: { title: 'Project trust', noun: 'choices', action: 'Save', empty: 'Nothing to decide' },
+   hotkeys: { title: 'Keyboard shortcuts', noun: 'shortcuts', action: 'Close', empty: 'No shortcuts' },
 };
 
 export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
@@ -118,7 +119,7 @@ export type PickerOutcome =
    | { type: 'command'; name: string }
    | { type: 'run'; text: string }
    | { type: 'session'; path: string }
-   | { type: 'list'; purpose: Exclude<ListPurpose, 'session'>; id: string };
+   | { type: 'list'; purpose: Exclude<ListPurpose, 'session' | 'hotkeys'>; id: string };
 
 export const PICKER_ID = 'layer.picker';
 const CHOOSE_ACTION = 'choose';
@@ -280,6 +281,7 @@ function chosen(picker: Exclude<Picker, CommandPicker>): PickerOutcome {
       case 'choice':
          return chosenChoice(picker);
       case 'session':
+         if (picker.purpose === 'hotkeys') return { type: 'close' };
          if (!picker.selected) return { type: 'none' };
          return picker.purpose === 'session' ? { type: 'session', path: picker.selected } : { type: 'list', purpose: picker.purpose, id: picker.selected };
    }

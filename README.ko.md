@@ -149,6 +149,9 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | `@` | 프로젝트 파일·폴더 picker, 폴더를 고르면 다음 단계 목록 |
 | 경로에서 Tab | `src/ma`, `./RE`, `~/` 같은 경로 완성, 후보가 여럿이면 목록 |
 | Ctrl+L | model picker 열기 |
+| Ctrl+P, Shift+Tab | 다음 scoped model, 다음 thinking 단계 |
+| Ctrl+G | `$VISUAL`/`$EDITOR`를 Tern split에서 열어 입력창 편집(없으면 Tern 파일 블록) |
+| 빈 입력창에서 `?`, `/hotkeys` | 단축키 목록 |
 | `/sessions`, `/resume` | 이 폴더에 저장된 세션 목록(최신순)을 열고 Enter로 선택한 세션 열기 |
 | `/new` | 새 세션 시작 |
 | `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo 세션 명령을 rpc로 실행, `/copy`는 OSC 52로 복사 |

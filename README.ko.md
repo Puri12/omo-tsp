@@ -93,7 +93,8 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 미지원 | omo rpc 모드가 `interactive_only`로 거절해 전송 실패 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` 등, [ROADMAP.md](ROADMAP.md) 참고 |
-| 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령만 지원 | `@` 파일 검색, Tab 경로 완성, `!명령`, Alt+Enter follow-up 큐, 대기 메시지 목록 |
+| 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령만 지원 | 문장 중간 `/` 명령, `@` 파일 검색, Tab 경로 완성, `!명령`, Alt+Enter follow-up 큐, 대기 메시지 목록 |
+| pi 플러그인 화면 | 부분 지원 | `/eni`, `/eni-style`만 하드코딩된 선택 picker로 표시 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음, 다른 플러그인 선택지는 자동으로 알 수 없음 |
 
 ## 진행 현황
 
@@ -107,7 +108,9 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: `/sessions`, `/resume`, `/new`
 - 잔여: 알 수 없는 extension UI metadata 보존
 - 잔여: 나머지 omo TUI 명령(rpc 대응 명령이 있는 것부터)
-- 잔여: 입력창 부가 기능(`@` 파일 검색, `!명령`, follow-up 큐)과 Tern·셸 연동 항목
+- 잔여: 입력창 부가 기능(문장 중간 `/` 명령, `@` 파일 검색, `!명령`, follow-up 큐)
+- 잔여: 하드코딩된 `/eni` 외의 pi 플러그인 화면 지원
+- 잔여: Tern·셸 연동 항목
 
 모델 token을 사용하지 않는 fixture 실행법과 시나리오 목록은 [ROADMAP.md](ROADMAP.md)를 참고하세요.
 

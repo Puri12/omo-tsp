@@ -8,7 +8,7 @@ English README: [README.md](README.md) · 한국어 README: [README.ko.md](READM
 
 Phase 1부터 Phase 4까지의 주요 구현과 `/sessions`·`/resume`·`/new`는 완료되었습니다. 남은 업무는
 아래 [남은 업무](#남은-업무)에 있습니다: 알 수 없는 extension UI metadata 보존, 남은 omo TUI 전용 명령,
-입력창 기능, 환경·연동 항목입니다.
+입력창 기능(문장 중간 `/` 명령 포함), pi 플러그인 화면 지원, 환경·연동 항목입니다.
 
 ## 완료된 Phase
 
@@ -97,6 +97,10 @@ rpc에 대응 명령이 없어 원래 omo TUI에서 써야 하는 것(omo-tsp에
 
 omo TUI 입력창에는 있지만 omo-tsp composer에는 없는 기능입니다.
 
+- [ ] 문장 중간의 `/` 명령: 지금 `/` picker는 입력 전체가 `/단어` 하나일 때만 열림(`commandQuery`).
+  `이 파일 /skill:git 로 커밋해줘`처럼 글 중간에서 `/`를 치면 picker가 안 뜨고, 골라도 입력 전체가
+  `/명령 `으로 바뀜. omo는 앞자리 `/skill:name`과 문장 중간 `$skill:name`만 펼치므로, 중간에서 고른
+  skill은 커서 위치에 `$skill:name`으로 넣어야 함
 - [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
 - [ ] Tab으로 경로 자동완성
 - [ ] `!명령` / `!!명령` 셸 실행(rpc `bash`로 처리해야 함; 지금은 일반 prompt로 모델에 그대로 전달됨)
@@ -106,14 +110,29 @@ omo TUI 입력창에는 있지만 omo-tsp composer에는 없는 기능입니다.
 - [ ] Ctrl+G 외부 편집기로 입력
 - [ ] 빈 입력창에서 `?` 단축키 overlay
 
-### 4. 환경·연동
+### 4. pi 플러그인 화면 지원
+
+pi-eni 같은 pi 플러그인은 자기 화면을 TUI 전용 `ctx.ui.custom()` 컴포넌트로 그립니다. omo rpc
+모드에서는 `custom()`이 `undefined`를 돌려주고 컴포넌트 widget·`setHeader`·`setFooter`·`setEditorComponent`도
+no-op이라, 이런 화면은 omo-tsp에 전혀 오지 않습니다.
+
+지금은 `/eni`와 `/eni-style`만 `src/picker.ts`의 `COMMAND_CHOICES`에 선택지를 직접 적어 두고, 고르면
+`/명령 <선택>`을 보내는 우회 방식입니다. 새 플러그인이나 pi-eni가 선택지를 바꾸면 따라가지 못합니다.
+
+- [ ] 플러그인이 제공하는 명령 인자 목록을 읽어 선택지를 만들기(하드코딩 제거). omo rpc에 인자 자동완성을
+  주는 명령이 없어 omo 쪽 지원 또는 플러그인 설정 파일을 읽는 방식 검토 필요
+- [ ] `custom()` 화면을 쓰는 플러그인 명령 목록 조사(현재 설치된 pi 플러그인 기준)
+- [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서
+  원래 omo TUI로 그 명령만 여는 fallback
+
+### 5. 환경·연동
 
 - [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
   `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토
 - [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
 - [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시
 
-### 5. 선택적 후속 개선
+### 6. 선택적 후속 개선
 
 현재 Phase 1~4 범위 밖이지만 필요하면 다음을 검토할 수 있습니다.
 

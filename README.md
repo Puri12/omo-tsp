@@ -96,7 +96,8 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
-| Composer extras | Not supported | Plain text, paste and `/` commands only | `@` file search, Tab path completion, `!command`, Alt+Enter follow-up queue, queued-message list |
+| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion, `!command`, Alt+Enter follow-up queue, queued-message list |
+| pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
 
 ## Progress
 
@@ -110,7 +111,9 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: `/sessions`, `/resume` and `/new`
 - Remaining: preserve unknown extension UI metadata
 - Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
-- Remaining: composer extras (`@` file search, `!command`, follow-up queue) and Tern/shell integration items
+- Remaining: composer extras (mid-sentence `/` commands, `@` file search, `!command`, follow-up queue)
+- Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
+- Remaining: Tern/shell integration items
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp

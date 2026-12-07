@@ -80,7 +80,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | `read` output | 지원 | Read card 내부에 파일 내용 표시 | 알려진 문제 없음 |
 | Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
-| Background subagent | 지원 | 실행 row와 모델·도구·토큰·시간·결과 표시 | 오래된 세션은 통계가 제한될 수 있음 |
+| Background subagent | 지원 | 실행 row와 모델·도구·토큰·시간·결과 표시 | 실행 중 내부 진행, `tasks: [...]` 한 번에 여러 개, foreground 호출, `task_send`/`task_output`/`task_cancel` 표시는 [ROADMAP](ROADMAP.md)에 있음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시 | 복잡한 다중 필드 editor는 단순화됨 |
 | 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 별도 graph가 아니라 notice로 표시 |
 | Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |

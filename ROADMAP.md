@@ -6,9 +6,9 @@ English README: [README.md](README.md) · 한국어 README: [README.ko.md](READM
 
 ## 현재 상태
 
-Phase 1부터 Phase 4까지의 주요 구현과 `/sessions`·`/resume`·`/new`는 완료되었습니다. 남은 업무는
-아래 [남은 업무](#남은-업무)에 있습니다: 알 수 없는 extension UI metadata 보존, 남은 omo TUI 전용 명령,
-입력창 기능(문장 중간 `/` 명령 포함), pi 플러그인 화면 지원, 환경·연동 항목입니다.
+Phase 1부터 Phase 4까지의 주요 구현과 `/sessions`·`/resume`·`/new`, Tern 탭 상태 보고는 완료되었습니다.
+남은 업무는 [남은 업무](#남은-업무)에 우선순위별로 정리되어 있습니다. P0은 omo가 받는 입력이나 결과를
+바꾸는 항목이라 가장 먼저 처리합니다.
 
 ## 완료된 Phase
 
@@ -53,93 +53,115 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 ## 남은 업무
 
-### 1. 알 수 없는 extension UI metadata 보존
+우선순위 기준:
 
-현재 `setStatus`, `setWidget`, `set_editor_text`, `setSubagentCost`, dialog 계열 등 알려진 UI method는
-처리합니다. 알 수 없는 `extension_ui_request`는 omo가 응답을 기다리는 dialog가 아닌 경우에도 안전하게
-취소 응답하거나 무시될 수 있습니다.
+| 우선순위 | 기준 |
+| --- | --- |
+| **P0** | 지원하지 않으면 omo가 받는 입력이나 결과가 달라짐. 사용자가 모르는 사이에 omo의 판단이 바뀜 |
+| **P1** | omo 동작은 같지만 사용자가 그 기능을 쓸 수 없음 |
+| **P2** | 표시만 빠지거나 덜 보임. omo 동작과 사용자가 할 수 있는 일은 같음 |
 
-남은 작업:
+### P0 — omo 동작에 영향
 
-- [ ] 알 수 없는 fire-and-forget UI request의 metadata를 notice 또는 debug block으로 보존
-- [ ] 알 수 없는 dialog request를 자동 취소하기 전에 사용자에게 안전한 fallback 제공
-- [ ] method별 payload를 기록하는 compatibility fixture 추가
-- [ ] 지원 상태 표와 fixture matrix 자동 동기화 검토
+1. **작업 중 입력: steer와 follow-up 구분**
+   - 지금은 작업 중 Enter가 항상 steer로 가서 메시지가 진행 중인 턴에 바로 끼어듦. "지금 일이 끝난 뒤"
+     처리하려던 지시가 진행 중인 계획을 바꿀 수 있음
+   - omo-tsp는 Alt+Enter를 줄바꿈으로 써서 omo의 follow-up 대기열(`follow_up`)을 쓸 수 없음
+   - [ ] follow-up 보내기 키 정하기(omo는 Alt+Enter, omo-tsp 줄바꿈 키와 충돌하지 않게 조정)
+   - [ ] 대기 중인 steer·follow-up 메시지 표시(`queue_update`), 고치기·지우기(`edit_queued_message`, `dequeue_message`)
+   - [ ] Alt+Up으로 대기 메시지를 입력창으로 되돌리기, 중단 시 대기 메시지를 입력창으로 복원
+2. **모르는 질문 창의 자동 "취소"**
+   - 지금은 select, confirm, input, editor 외의 질문 창이나 선택지가 빈 select가 오면 omo-tsp가 사용자
+     대신 바로 "취소"로 답함. 확장은 사용자가 거절한 것으로 처리하고, 새 종류의 권한 확인 창이면 도구
+     실행이 막힐 수 있음
+   - [ ] 모르는 질문 창을 제목·메시지·필드를 그대로 보여주는 일반 질문 창으로 표시하고 사용자가 답하게 하기
+   - [ ] 표시할 수 없을 때만 취소하고, 취소했다는 notice를 transcript에 남기기
+   - [ ] 질문 창 method별 payload fixture 추가
+3. **`!명령` / `!!명령` 셸 실행**
+   - 지금은 일반 prompt로 모델에 그대로 전달돼 모델이 해석함. 실행 여부와 결과가 달라지고 토큰을 씀
+   - [ ] `!명령`은 rpc `bash`로 실행하고 출력을 모델에 전달, `!!명령`은 출력을 모델에 보내지 않기
+   - [ ] 실행 중 취소(`abort_bash`)와 run box 표시
+4. **문장 중간의 `/` 명령**
+   - 지금 `/` picker는 입력 전체가 `/단어` 하나일 때만 열림(`commandQuery`). 골라도 입력 전체가 `/명령 `으로 바뀜
+   - omo는 앞자리 `/skill:name`과 문장 중간 `$skill:name`만 펼치므로, 문장 중간에 쓴 `/skill:git`은
+     그냥 글자로 가고 skill이 붙지 않음
+   - [ ] 커서 위치의 `/단어`에서도 picker 열기
+   - [ ] 문장 중간에서 고른 skill은 커서 위치에 `$skill:name`으로 넣기, 명령은 앞자리에서만 허용
+5. **pi 플러그인 화면 명령이 조용히 아무것도 안 함**
+   - pi 플러그인이 TUI 전용 `ctx.ui.custom()`으로 화면을 띄우면 omo rpc 모드에서는 `undefined`가 돌아와
+     그 명령이 아무 일도 안 하거나 기본값으로 처리됨(omo rpc 한계)
+   - [ ] `custom()`을 쓰는 플러그인 명령 목록 조사(현재 설치된 pi 플러그인 기준)
+   - [ ] 그런 명령을 실행하면 "이 명령은 omo TUI 화면이 필요함" notice를 띄우기(전체 지원은 P1)
 
-### 2. 남은 omo TUI 전용 명령
+### P1 — 기능을 쓸 수 없음
 
-omo 5.1.101의 rpc 모드는 TUI 내장 명령 26개를 모두 `interactive_only`로 거절합니다(실제 rpc로 하나씩 보내
-확인). omo-tsp가 직접 처리하는 것은 `/model`, `/sessions`, `/resume`, `/new`, `/exit`, `/quit`뿐이고, 나머지는
-입력하면 "Sending the prompt failed"만 표시됩니다.
+1. **남은 omo TUI 전용 명령**
 
-rpc에 대응 명령이 있어 omo-tsp에서 구현할 수 있는 것:
+   omo 5.1.101의 rpc 모드는 TUI 내장 명령 26개를 모두 `interactive_only`로 거절합니다(실제 rpc로 하나씩
+   보내 확인). omo-tsp가 직접 처리하는 것은 `/model`, `/sessions`, `/resume`, `/new`, `/exit`, `/quit`뿐이고,
+   나머지는 입력하면 "Sending the prompt failed"만 표시됩니다. omo는 아무 일도 하지 않으므로 동작에는 영향이
+   없습니다. 자주 쓰는 순서로 정리했습니다.
 
-| 명령 | 하는 일 | rpc 대응 |
-| --- | --- | --- |
-| `/compact [지시]` | context 수동 compaction | `compact` |
-| `/rename`, `/name <이름>` | 세션 이름 변경 | `set_session_name` |
-| `/thinking [단계]` | thinking 단계 변경 | `set_thinking_level` (지금은 Ctrl+L picker로만 가능) |
-| `/session` | 세션 파일·ID·메시지·토큰·비용 표시 | `get_state` + `get_session_stats` |
-| `/tree` | 세션 트리에서 원하는 지점으로 이동 | `get_tree` + `navigate_tree` |
-| `/fork` | 이전 질문에서 새 세션 만들기 | `get_fork_messages` + `fork` |
-| `/clone` | 현재 branch를 새 세션으로 복제 | `clone` |
-| `/copy` | 마지막 답변 복사 | `get_last_assistant_text` |
-| `/export [파일]` | 세션을 HTML로 내보내기 | `export_html` |
-| `/trust` | 프로젝트 신뢰 결정 저장 | `get_project_trust` + `set_project_trust` |
-| `/hotkeys` | 단축키 목록 | omo-tsp 자체 표시 |
+   | 순서 | 명령 | 하는 일 | rpc 대응 |
+   | --- | --- | --- | --- |
+   | 1 | `/compact [지시]` | context 수동 compaction | `compact` |
+   | 2 | `/rename`, `/name <이름>` | 세션 이름 변경 | `set_session_name` |
+   | 3 | `/thinking [단계]` | thinking 단계 변경 | `set_thinking_level` (지금은 Ctrl+L picker로만 가능) |
+   | 4 | `/copy` | 마지막 답변 복사 | `get_last_assistant_text` |
+   | 5 | `/session` | 세션 파일·ID·메시지·토큰·비용 표시 | `get_state` + `get_session_stats` |
+   | 6 | `/fork` | 이전 질문에서 새 세션 만들기 | `get_fork_messages` + `fork` |
+   | 7 | `/tree` | 세션 트리에서 원하는 지점으로 이동 | `get_tree` + `navigate_tree` |
+   | 8 | `/clone` | 현재 branch를 새 세션으로 복제 | `clone` |
+   | 9 | `/export [파일]` | 세션을 HTML로 내보내기 | `export_html` |
+   | 10 | `/trust` | 프로젝트 신뢰 결정 저장 | `get_project_trust` + `set_project_trust` |
+   | 11 | `/hotkeys` | 단축키 목록 | omo-tsp 자체 표시 |
 
-rpc에 대응 명령이 없어 원래 omo TUI에서 써야 하는 것(omo-tsp에서는 안내 notice만 띄우는 방향):
+   - [ ] 위 표의 명령을 순서대로 구현
+   - [ ] rpc 대응이 없는 `/login`, `/logout`, `/settings`, `/scoped-models`, `/reload`, `/changelog`, `/import`,
+     `/share`, `/keybindings`는 "원래 omo에서 실행" 안내 notice 띄우기
+   - [ ] `/help`는 실행되지만 omo가 "Interactive /help is available in TUI mode" notice만 보냄. omo-tsp 자체 도움말로 대체
+2. **pi 플러그인 화면 전체 지원**
+   - 지금은 `/eni`와 `/eni-style`만 `src/picker.ts`의 `COMMAND_CHOICES`에 선택지를 직접 적어 두고, 고르면
+     `/명령 <선택>`을 보내는 우회 방식. 새 플러그인이나 pi-eni가 선택지를 바꾸면 따라가지 못함
+   - [ ] 플러그인이 제공하는 명령 인자 목록을 읽어 선택지 만들기(하드코딩 제거). omo rpc에 인자 자동완성
+     명령이 없어 omo 쪽 지원 또는 플러그인 설정 파일을 읽는 방식 검토 필요
+   - [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서 원래
+     omo TUI로 그 명령만 여는 fallback
+3. **여러 subagent·foreground subagent 확인**
+   - [ ] 백그라운드가 아닌(foreground) `task` 호출을 실제 omo로 확인하고 agent 행으로 표시
+   - [ ] 여러 subagent를 한 번에 띄우는 `tasks: [...]` 호출: agent 행은 응답에 `task_id`가 하나일 때만
+     만들어져서 일반 `Task` 카드 하나로만 보일 가능성이 큼. child마다 agent 행 만들기
+4. **입력 보조**
+   - [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
+   - [ ] Tab으로 경로 자동완성
+5. **셸 연동**
+   - [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
+     `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토
 
-- [ ] `/login`, `/logout`, `/settings`, `/scoped-models`, `/reload`, `/changelog`, `/import`, `/share`, `/keybindings`
-- [ ] `/help`는 실행되지만 omo가 "Interactive /help is available in TUI mode" notice만 보냅니다.
+### P2 — 표시만 빠짐
 
-### 3. 입력창 기능
-
-omo TUI 입력창에는 있지만 omo-tsp composer에는 없는 기능입니다.
-
-- [ ] 문장 중간의 `/` 명령: 지금 `/` picker는 입력 전체가 `/단어` 하나일 때만 열림(`commandQuery`).
-  `이 파일 /skill:git 로 커밋해줘`처럼 글 중간에서 `/`를 치면 picker가 안 뜨고, 골라도 입력 전체가
-  `/명령 `으로 바뀜. omo는 앞자리 `/skill:name`과 문장 중간 `$skill:name`만 펼치므로, 중간에서 고른
-  skill은 커서 위치에 `$skill:name`으로 넣어야 함
-- [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
-- [ ] Tab으로 경로 자동완성
-- [ ] `!명령` / `!!명령` 셸 실행(rpc `bash`로 처리해야 함; 지금은 일반 prompt로 모델에 그대로 전달됨)
-- [ ] Alt+Enter follow-up 큐: omo-tsp는 Alt+Enter를 줄바꿈으로 쓰고, 작업 중 Enter는 steer로만 보냄
-- [ ] 대기 중인 steer·follow-up 메시지 표시(`queue_update`), Alt+Up으로 되돌리기, 중단 시 입력창으로 복원
-- [ ] Shift+Tab thinking 단계 순환, Ctrl+P 모델 순환
-- [ ] Ctrl+G 외부 편집기로 입력
-- [ ] 빈 입력창에서 `?` 단축키 overlay
-
-### 4. pi 플러그인 화면 지원
-
-pi-eni 같은 pi 플러그인은 자기 화면을 TUI 전용 `ctx.ui.custom()` 컴포넌트로 그립니다. omo rpc
-모드에서는 `custom()`이 `undefined`를 돌려주고 컴포넌트 widget·`setHeader`·`setFooter`·`setEditorComponent`도
-no-op이라, 이런 화면은 omo-tsp에 전혀 오지 않습니다.
-
-지금은 `/eni`와 `/eni-style`만 `src/picker.ts`의 `COMMAND_CHOICES`에 선택지를 직접 적어 두고, 고르면
-`/명령 <선택>`을 보내는 우회 방식입니다. 새 플러그인이나 pi-eni가 선택지를 바꾸면 따라가지 못합니다.
-
-- [ ] 플러그인이 제공하는 명령 인자 목록을 읽어 선택지를 만들기(하드코딩 제거). omo rpc에 인자 자동완성을
-  주는 명령이 없어 omo 쪽 지원 또는 플러그인 설정 파일을 읽는 방식 검토 필요
-- [ ] `custom()` 화면을 쓰는 플러그인 명령 목록 조사(현재 설치된 pi 플러그인 기준)
-- [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서
-  원래 omo TUI로 그 명령만 여는 fallback
-
-### 5. 환경·연동
-
-- [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
-  `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토
-- [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
-- [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시
-
-### 6. 선택적 후속 개선
-
-현재 Phase 1~4 범위 밖이지만 필요하면 다음을 검토할 수 있습니다.
-
-- [ ] 실제 context가 충분한 세션에서 compaction end-to-end QA
-- [ ] fallback chain의 전체 실패 목록을 접을 수 있는 상세 block으로 표시
-- [ ] custom message 유형별 native card 매핑
-- [ ] resumed session의 widget·dialog 상태 복원 지원
+1. **Subagent 상세 표시**
+   - 백그라운드 `task` 하나는 실제 omo로 확인됨: 실행 중 agent 행, 끝나면 ✓와 도구 호출 수·토큰·걸린
+     시간·최종 답, `--continue` 후 복원
+   - [ ] subagent 내부 진행 과정(어떤 도구를 쓰는지)을 실행 중에 보여주기. 지금은 끝난 뒤 통계만 표시
+   - [ ] `task_send`, `task_output`, `task_cancel` 전용 표시: 어느 agent 행에 대한 조작인지 잇고, 취소된
+     child는 agent 행을 취소 상태로 바꾸기
+   - [ ] subagent 시나리오를 fake omo fixture(`agents`)에 추가: foreground, batch, 취소, 실패
+2. **알 수 없는 fire-and-forget UI 정보 보존**
+   - [ ] 모르는 fire-and-forget UI request의 내용을 notice 또는 debug block으로 남기기
+   - [ ] 지원 상태 표와 fixture matrix 자동 동기화 검토
+3. **키 단축**
+   - [ ] Shift+Tab thinking 단계 순환, Ctrl+P 모델 순환
+   - [ ] Ctrl+G 외부 편집기로 입력
+   - [ ] 빈 입력창에서 `?` 단축키 overlay
+4. **그림 표시**
+   - [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
+   - [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시
+5. **선택적 개선**
+   - [ ] 실제 context가 충분한 세션에서 compaction end-to-end QA
+   - [ ] fallback chain의 전체 실패 목록을 접을 수 있는 상세 block으로 표시
+   - [ ] custom message 유형별 native card 매핑
+   - [ ] resumed session의 widget·dialog 상태 복원 지원
 
 ## Fixture matrix
 

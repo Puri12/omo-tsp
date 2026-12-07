@@ -83,7 +83,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `read` output | Supported | File path and content appear in an expandable Read card | None known |
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
-| Background subagents | Supported | Running row, model, tools, tokens, duration and result | Historical stats may be incomplete after restore |
+| Background subagents | Supported | Running row, model, tools, tokens, duration and result | Live inner progress, `tasks: [...]` batches, foreground tasks and `task_send`/`task_output`/`task_cancel` views are on the [roadmap](ROADMAP.md) |
 | Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer | Advanced multi-field editor flows are simplified |
 | Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are shown as notices, not a dedicated graph |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |

@@ -145,6 +145,20 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'The build failed, so I tried' } });
       emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: 'Provider error: 529 overloaded' } });
    },
+   async lifecycle() {
+      status('fixture', 'Phase 4 fixture');
+      emit({ type: 'extension_ui_request', id: `w-${++call}`, method: 'setWidget', widgetKey: 'phase4', widgetLines: ['Phase 4 fixture', 'Lifecycle events'], widgetPlacement: 'aboveEditor', widgetActions: [{ label: 'Run check', command: '/phase4-check' }] });
+      emit({ type: 'extension_ui_request', id: `e-${++call}`, method: 'set_editor_text', text: '/phase4-check' });
+      emit({ type: 'extension_ui_request', id: `c-${++call}`, method: 'setSubagentCost', costUsd: 1.27 });
+      emit({ type: 'compaction_start', reason: 'threshold' });
+      emit({ type: 'compaction_end', reason: 'threshold', result: { tokensBefore: 150000, estimatedTokensAfter: 32000 }, willRetry: true });
+      emit({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, errorMessage: 'overloaded_error' });
+      emit({ type: 'auto_retry_end', success: true, attempt: 2 });
+      emit({ type: 'retry_fallback_applied', from: 'a/model', to: 'b/model', reason: 'transient', chainKey: 'a/model' });
+      emit({ type: 'retry_fallback_exhausted', chainKey: 'a/model', lastError: 'all fallback models failed' });
+      emit({ type: 'message_start', message: { role: 'custom', customType: 'omo-senpi:wake', details: { producerDetails: [] } } });
+      await say('Phase 4 lifecycle fixture complete.', 'Checking every lifecycle event is visible.');
+   },
    async stream() {
       await say(
          [

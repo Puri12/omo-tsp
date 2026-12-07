@@ -1,0 +1,31 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`applyUiRequest keeps dialog and lifecycle UI state as a deterministic snapshot 1`] = `
+{
+  "dialogs": [
+    {
+      "id": "u1",
+      "method": "select",
+      "options": [
+        "a",
+        "b",
+      ],
+      "selected": 0,
+      "title": "Pick",
+    },
+  ],
+  "editorText": "/phase4-check",
+  "subagentCost": 1.27,
+  "widgets": [
+    {
+      "actions": undefined,
+      "key": "phase4",
+      "lines": [
+        "Phase 4 fixture",
+        "Lifecycle events",
+      ],
+      "placement": "aboveEditor",
+    },
+  ],
+}
+`;

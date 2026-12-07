@@ -267,6 +267,15 @@ describe('applyUiRequest', () => {
       applyUiRequest(t, ui({ method: 'setWidget', widgetKey: 'plan' }));
       expect(t.widgets.has('plan')).toBe(false);
    });
+
+   test('keeps dialog and lifecycle UI state as a deterministic snapshot', () => {
+      const t = emptyTranscript();
+      applyUiRequest(t, ui({ method: 'setWidget', widgetKey: 'phase4', widgetLines: ['Phase 4 fixture', 'Lifecycle events'], widgetPlacement: 'aboveEditor' }));
+      applyUiRequest(t, ui({ method: 'set_editor_text', text: '/phase4-check' }));
+      applyUiRequest(t, ui({ method: 'setSubagentCost', costUsd: 1.27 }));
+      applyUiRequest(t, ui({ method: 'select', title: 'Pick', options: ['a', 'b'] }));
+      expect({ widgets: [...t.widgets.values()], editorText: t.editorText, subagentCost: t.subagentCost, dialogs: t.dialogs }).toMatchSnapshot();
+   });
 });
 
 describe('loadMessages', () => {

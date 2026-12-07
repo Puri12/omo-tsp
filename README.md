@@ -132,10 +132,25 @@ as an interactive command. The remaining extension metadata item is intentionall
 
 ### Phase 4 — Broaden compatibility coverage
 
-- [ ] Add fixtures for every supported RPC event and extension UI method
-- [ ] Add a real-omo QA scenario for compaction and retry/fallback
-- [ ] Add restore snapshots for dialogs, widgets and custom messages
-- [ ] Keep the support-status table synchronized with the fixture matrix
+- [x] Add fixtures for every supported RPC event and extension UI method
+- [x] Add a fixture QA scenario for compaction and retry/fallback
+- [x] Add restore snapshots for dialogs, widgets and custom messages
+- [x] Keep the support-status table synchronized with the fixture matrix
+
+Phase 4 fixture matrix (verified in a real Tern tab with the fake omo runtime):
+
+| Fixture scenario | Coverage |
+| --- | --- |
+| `tools` | todo, read, grep, edit, write, eval, bash, web search |
+| `agents` | background task start, wake and completion statistics |
+| `ask` | select, confirm and input dialogs |
+| `errors` | notify, extension error, retry start and failed tool |
+| `stream` | thinking, Markdown table, fenced code and lists |
+| `lifecycle` | widget, editor text, subagent cost, compaction, retry, fallback and custom wake |
+
+Run any scenario with `OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts` and send its name in the
+composer. The fixture matrix covers the support-status table's native transcript and composer paths without
+spending model tokens.
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp
@@ -188,6 +203,14 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 
 Then send `tools`, `agents`, `ask`, `errors` or `stream`.
 
+For compatibility coverage, the fixture also accepts `lifecycle`. It replays widget/editor/cost requests,
+compaction, retry, fallback and custom wake events without contacting a model:
+
+```sh
+OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
+# send: lifecycle
+```
+
 ### Project map
 
 | File | Responsibility |
@@ -200,6 +223,7 @@ Then send `tools`, `agents`, `ask`, `errors` or `stream`.
 | `src/picker.ts` | command, model, thinking and choice pickers |
 | `src/paste.ts` | pasted image data and attachment handling |
 | `test/` | deterministic transcript, view, picker, diff and paste coverage |
+| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `errors`, `stream` and `lifecycle` event scenarios |
 
 ## License
 

@@ -109,6 +109,7 @@ export const HOTKEYS = [
    'Esc: interrupt the turn or a running !command',
    '↑ (empty draft): recall the last prompt',
    '/: commands; mid-sentence, skills as $skill:name',
+   '@: mention a project file; Tab on a path completes it',
    '!command, !!command: run in omo\'s shell (!! keeps the output from the model)',
    'Ctrl+L: model picker (Alt+←/→ for thinking)',
    'Ctrl+C: interrupt, else clear the draft, else quit',

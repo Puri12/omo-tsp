@@ -99,7 +99,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` and the other terminal-only screens show where to run them |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
-| Composer extras | Not supported | Plain text, paste, `/` commands and `!command` | `@` file search, Tab path completion |
+| Composer extras | Supported | Plain text, paste, `/` commands, `!command`, `@` file search and Tab path completion | None known |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
 | pi plugin screens | Partial | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); an extension command that shows nothing gets a notice that it may need omo's terminal screen | Screens a plugin draws with `ctx.ui.custom()` never reach rpc |
 
@@ -119,7 +119,7 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: no dialog is answered on your behalf
 - Complete: `!command` and `!!command`
 - Complete: `/` commands and `$skill:name` mid-sentence
-- Remaining: composer extras (`@` file search, Tab path completion)
+- Complete: composer extras (`@` file search, Tab path completion)
 - Complete: plugin argument lists read from the plugin itself
 - Remaining: plugin screens drawn with `ctx.ui.custom()`
 - Remaining: Tern/shell integration items
@@ -151,6 +151,8 @@ client. A plain message, `omo update`, `-p` and `--resume` remain with the origi
 | Esc | Interrupt the running turn; queued messages return to the composer |
 | ↑ (empty draft) | Recall the last prompt |
 | `/` | Command picker: ↑↓ to move, Tab or Enter to complete, Esc to dismiss |
+| `@` | File picker over the project's files and folders; a picked folder opens the next level |
+| Tab (on a path) | Completes a path-like word (`src/ma`, `./RE`, `~/`); several matches open a list |
 | Ctrl+L | Model picker: type to search, Alt+←/→ for thinking, Enter to switch |
 | `/sessions`, `/resume` | Session picker: the saved sessions of this folder, newest first; Enter opens one |
 | `/new` | Start a new session |
@@ -201,6 +203,7 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/diff.ts` | edit and write summaries |
 | `src/picker.ts` | command, model, thinking and choice pickers |
 | `src/commands.ts` | omo TUI commands run through rpc |
+| `src/files.ts` | project files for `@` and folder entries for Tab |
 | `src/arguments.ts`, `src/completion-host.ts` | plugin argument lists, read in a short-lived Bun process |
 | `src/paste.ts` | pasted image data and attachment handling |
 | `test/` | deterministic transcript, view, picker, diff and paste coverage |

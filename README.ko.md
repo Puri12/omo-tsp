@@ -96,7 +96,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 그 밖의 omo TUI 명령 | 지원 | omo rpc 모드가 `interactive_only`로 거절하므로 omo-tsp가 대응 rpc로 실행 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` 등 터미널 전용 화면은 실행할 곳을 안내 |
 | 셸 명령 | 지원 | `!명령`은 omo 셸에서 실행하고 출력은 다음 prompt에 모델에게 전달. `!!명령`은 출력을 모델에게 보내지 않음. Esc로 중단 | 알려진 문제 없음 |
 | `/` 명령과 skill | 지원 | 입력 맨 앞의 `/`는 명령 목록, 문장 중간의 `/`는 skill 목록을 열고 `$skill:이름`으로 넣음(omo가 skill로 펼침) | 알려진 문제 없음 |
-| 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령, `!명령` 지원 | `@` 파일 검색, Tab 경로 완성 |
+| 입력창 부가 기능 | 지원 | 일반 텍스트, 붙여넣기, `/` 명령, `!명령`, `@` 파일 검색, Tab 경로 완성 | 알려진 문제 없음 |
 | 대기 메시지 | 지원 | omo 작업 중 Enter는 steer, Alt+Enter는 follow-up 대기. 대기 메시지는 입력창 위에 표시되고 ×로 지움. Alt+↑나 중단 시 입력창으로 돌아옴 | 대기 메시지 직접 고치기 |
 | pi 플러그인 화면 | 부분 지원 | 인자 없이 보낸 플러그인 명령은 플러그인이 직접 제공하는 인자 목록(`getArgumentCompletions`, 짧게 뜨는 보조 프로세스로 읽음)을 열음. 아무것도 보여주지 않는 확장 명령은 "omo 터미널 화면이 필요할 수 있음" 안내 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음 |
 
@@ -116,7 +116,7 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: 질문 창에 대신 답하지 않음
 - 완료: `!명령`, `!!명령`
 - 완료: 문장 중간 `/` 명령과 `$skill:이름`
-- 잔여: 입력창 부가 기능(`@` 파일 검색, Tab 경로 완성)
+- 완료: 입력창 부가 기능(`@` 파일 검색, Tab 경로 완성)
 - 완료: 플러그인 인자 목록을 플러그인에서 직접 읽기
 - 잔여: `ctx.ui.custom()`으로 그리는 플러그인 화면
 - 잔여: Tern·셸 연동 항목
@@ -145,6 +145,8 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | Esc | 실행 중인 turn 중단, 대기 메시지는 입력창으로 복원 |
 | 빈 입력창에서 ↑ | 이전 prompt 불러오기 |
 | `/` | command picker 열기 |
+| `@` | 프로젝트 파일·폴더 picker, 폴더를 고르면 다음 단계 목록 |
+| 경로에서 Tab | `src/ma`, `./RE`, `~/` 같은 경로 완성, 후보가 여럿이면 목록 |
 | Ctrl+L | model picker 열기 |
 | `/sessions`, `/resume` | 이 폴더에 저장된 세션 목록(최신순)을 열고 Enter로 선택한 세션 열기 |
 | `/new` | 새 세션 시작 |
@@ -175,6 +177,7 @@ bun run typecheck
 | `src/diff.ts` | edit·write 요약과 diff 변환 |
 | `src/picker.ts` | command·model·thinking·choice picker |
 | `src/commands.ts` | rpc로 실행하는 omo TUI 명령 |
+| `src/files.ts` | `@`용 프로젝트 파일 목록과 Tab용 폴더 항목 |
 | `src/arguments.ts`, `src/completion-host.ts` | 짧게 뜨는 Bun 프로세스에서 읽는 플러그인 인자 목록 |
 | `src/paste.ts` | 이미지 paste와 attachment 처리 |
 | `test/` | transcript·view·picker·diff·paste 테스트 |

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { Key } from '@stencil-hq/tern';
-import { choicePicker, commandPicker, commandToken, completeCommand, modelPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
+import { choicePicker, commandPicker, commandToken, completeCommand, modelPicker, pathPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
 
-const lead = (query: string) => ({ query, start: 0, end: query.length + 1, inline: false });
+const lead = (query: string) => ({ kind: 'command' as const, query, start: 0, end: query.length + 1, inline: false });
 
 const key = (name: string, extra: Partial<Key> = {}): Key =>
    ({ name, ctrl: false, alt: false, shift: false, meta: false, ...extra }) as Key;
@@ -15,12 +15,32 @@ const commands = {
    ],
 };
 
+describe('file picker', () => {
+   test('an @word mentions a project file, and a picked folder keeps the mention open', () => {
+      expect(commandToken('read @src/pi', 12)).toEqual({ kind: 'file', query: 'src/pi', start: 5, end: 12, inline: true });
+      expect(commandToken('mail me@host', 12)).toBeUndefined();
+      const token = commandToken('read @pick and fix', 10);
+      if (!token) throw new Error('expected a token');
+      const picker = pathPicker(['src/', 'test/', 'test/picker.test.ts', 'src/main.ts', 'src/picker.ts'], token);
+      expect(shown(picker).map(item => item.id)).toEqual(['src/picker.ts', 'test/picker.test.ts']);
+      expect(completeCommand('read @pick and fix', token, 'src/picker.ts')).toEqual({ text: 'read @src/picker.ts and fix', cursor: 20 });
+      expect(completeCommand('read @sr', { ...token, query: 'sr', end: 8 }, 'src/')).toEqual({ text: 'read @src/', cursor: 10 });
+   });
+
+   test('Tab completes only path-like words', () => {
+      expect(commandToken('look at src/ma', 14, true)).toEqual({ kind: 'path', query: 'src/ma', start: 8, end: 14, inline: true });
+      expect(commandToken('~/WO', 4, true)?.query).toBe('~/WO');
+      expect(commandToken('look at main', 12, true)).toBeUndefined();
+      expect(completeCommand('look at src/ma', { kind: 'path', query: 'src/ma', start: 8, end: 14, inline: true }, 'src/main.ts')).toEqual({ text: 'look at src/main.ts ', cursor: 20 });
+   });
+});
+
 describe('command picker', () => {
    test('opens on the /word ending at the cursor, at the start of the draft or mid-sentence', () => {
-      expect(commandToken('/go', 3)).toEqual({ query: 'go', start: 0, end: 3, inline: false });
-      expect(commandToken('/', 1)).toEqual({ query: '', start: 0, end: 1, inline: false });
+      expect(commandToken('/go', 3)).toEqual({ kind: 'command', query: 'go', start: 0, end: 3, inline: false });
+      expect(commandToken('/', 1)).toEqual({ kind: 'command', query: '', start: 0, end: 1, inline: false });
       expect(commandToken('/goal ship it', 13)).toBeUndefined();
-      expect(commandToken('commit this /gi please', 15)).toEqual({ query: 'gi', start: 12, end: 15, inline: true });
+      expect(commandToken('commit this /gi please', 15)).toEqual({ kind: 'command', query: 'gi', start: 12, end: 15, inline: true });
       expect(commandToken('commit this /git', 13)).toBeUndefined();
       expect(commandToken('a/b', 3)).toBeUndefined();
    });

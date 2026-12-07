@@ -17,6 +17,9 @@ import {
    type PickerOutcome,
    choicePicker,
    listPicker,
+   pathPicker,
+   type CommandPicker,
+   type CommandToken,
    sessionPicker,
    TUI_ONLY_COMMANDS,
 } from './picker.ts';
@@ -24,6 +27,7 @@ import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFiltere
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions } from './sessions.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
+import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -56,6 +60,8 @@ import {
 
 const FRAME_MS = 16;
 const UNDO_DEPTH = 100;
+/** How long the `@` file list is reused before the project is listed again. */
+const FILES_FRESH_MS = 10_000;
 
 const args = process.argv.slice(2);
 const command = process.env.OMO_TSP_COMMAND ?? 'omo';
@@ -96,6 +102,7 @@ if (!session) {
    let pickedThinking: string | undefined;
    let commandPickerDismissed = false;
    let commands: unknown;
+   let files: { at: number; list: string[] } | undefined;
    let sessionFile: string | undefined;
    let ready = false;
    let exited = false;
@@ -326,19 +333,53 @@ if (!session) {
       schedule();
    };
 
+   const folderOf = (token: CommandToken): string => token.query.slice(0, token.query.lastIndexOf('/') + 1);
+
+   const tokenPicker = async (token: CommandToken): Promise<CommandPicker | undefined> => {
+      if (token.kind === 'path') return pathPicker(pathEntries(token.query, process.cwd()), token);
+      if (token.kind === 'file') {
+         if (!files || Date.now() - files.at > FILES_FRESH_MS) files = { at: Date.now(), list: await projectFiles(process.cwd()) };
+         return pathPicker(files.list, token);
+      }
+      if (!rpc) return undefined;
+      commands ??= await rpc.getCommands();
+      return commandPicker(commands, token);
+   };
+
+   /** Keeps the inline picker on the word at the cursor: a `/command`, an `@file`, or the path Tab opened it on. */
    const syncCommandPicker = async (): Promise<void> => {
-      const token = commandToken(draft.text, draft.cursor);
+      const pathMode = picker?.kind === 'command' && picker.token.kind === 'path';
+      const token = commandToken(draft.text, draft.cursor, pathMode);
       if (token === undefined) commandPickerDismissed = false;
       if (token === undefined || commandPickerDismissed || !rpc) {
          if (picker?.kind === 'command') picker = undefined;
          return;
       }
-      if (picker?.kind === 'command' && picker.token.inline === token.inline) return setCommandToken(picker, token);
-      if (picker && picker.kind !== 'command') return;
-      commands ??= await rpc.getCommands();
-      const current = commandToken(draft.text, draft.cursor);
-      if (current !== undefined && !commandPickerDismissed && (!picker || picker.kind === 'command')) picker = commandPicker(commands, current);
+      if (picker?.kind === 'command') {
+         const same = picker.token.kind === token.kind && picker.token.inline === token.inline && (token.kind !== 'path' || folderOf(picker.token) === folderOf(token));
+         if (same) return setCommandToken(picker, token);
+      } else if (picker) return;
+      const next = await tokenPicker(token);
+      const current = commandToken(draft.text, draft.cursor, pathMode);
+      if (next && current?.kind === token.kind && !commandPickerDismissed && (!picker || picker.kind === 'command')) {
+         setCommandToken(next, current);
+         picker = next;
+      }
       schedule();
+   };
+
+   /** Tab on a path-like word: one match completes it, several open the list. */
+   const completePath = (): void => {
+      const token = commandToken(draft.text, draft.cursor, true);
+      if (!token) return;
+      const entries = pathEntries(token.query, process.cwd());
+      if (entries.length === 1 && entries[0] !== token.query) {
+         remember(COMPOSER_ID, draft);
+         Object.assign(draft, completeCommand(draft.text, token, entries[0] ?? ''));
+      } else if (entries.length) {
+         commandPickerDismissed = false;
+         picker = pathPicker(entries, token);
+      }
    };
 
    const pickerOutcome = (outcome: PickerOutcome): void => {
@@ -367,9 +408,13 @@ if (!session) {
          case 'command': {
             const token = picker?.kind === 'command' ? picker.token : commandToken(draft.text, draft.cursor);
             picker = undefined;
-            commandPickerDismissed = true;
             remember(COMPOSER_ID, draft);
             Object.assign(draft, token ? completeCommand(draft.text, token, outcome.name) : { text: `/${outcome.name} `, cursor: outcome.name.length + 2 });
+            // A picked folder keeps the list open one level down; anything else is done.
+            const folder = token && token.kind !== 'command' && outcome.name.endsWith('/');
+            commandPickerDismissed = !folder;
+            if (folder && token.kind === 'path') completePath();
+            else if (folder) syncCommandPicker().catch(report('Listing files'));
             return;
          }
          case 'run':
@@ -619,6 +664,9 @@ if (!session) {
          return send(draft.text, true);
       } else if (key.name === 'up' && key.alt && transcript.queue.length) {
          restoreQueue().catch(report('Restoring queued messages'));
+      } else if (key.name === 'tab' && !key.shift && !picker) {
+         completePath();
+         return true;
       } else if (key.name === 'up' && !draft.text && history.length) {
          draft.text = history.at(-1) ?? '';
          draft.cursor = draft.text.length;

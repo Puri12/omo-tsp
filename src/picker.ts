@@ -29,8 +29,12 @@ export interface CommandPicker {
    token: CommandToken;
 }
 
-/** The `/word` being typed at the cursor; `inline` when text comes before it in the draft. */
+/**
+ * The word being completed at the cursor: a `/command`, an `@file` mention, or a path completed with Tab.
+ * `inline` when text comes before it in the draft.
+ */
 export interface CommandToken {
+   kind: 'command' | 'file' | 'path';
    query: string;
    start: number;
    end: number;
@@ -137,9 +141,11 @@ export function shown(picker: Picker): PickItem[] {
       if (name.split(/[-:_./]/).some(part => part.startsWith(first))) return 1;
       return name.includes(first) ? 2 : 3;
    };
+   // Among equally good files the shorter path wins: `@pick` offers src/picker.ts before test/picker.test.ts.
+   const byLength = picker.kind === 'command' && picker.token.kind !== 'command';
    return matches
       .map((item, at) => ({ item, at, rank: rank(item) }))
-      .sort((a, b) => a.rank - b.rank || a.at - b.at)
+      .sort((a, b) => a.rank - b.rank || (byLength ? a.item.label.length - b.item.label.length : 0) || a.at - b.at)
       .map(row => row.item)
       .slice(0, MAX_SHOWN);
 }
@@ -179,9 +185,22 @@ export function commandPicker(commands: unknown, token: CommandToken): CommandPi
    return picker;
 }
 
-/** What choosing `name` in the command picker turns the draft into: the token replaced, the rest kept. */
+/** The picker for an `@file` mention or a Tab-completed path, offering `entries` (folders end in `/`). */
+export function pathPicker(entries: readonly string[], token: CommandToken): CommandPicker {
+   const picker: CommandPicker = { kind: 'command', items: entries.map(entry => ({ id: entry, label: entry })), query: token.query, token };
+   reselect(picker);
+   return picker;
+}
+
+const SIGIL: Readonly<Record<CommandToken['kind'], string>> = { command: '/', file: '@', path: '' };
+
+/**
+ * What choosing `name` in the picker turns the draft into: the token replaced, the rest kept. A folder keeps the
+ * cursor right after its `/` so the next level can be picked at once.
+ */
 export function completeCommand(text: string, token: CommandToken, name: string): { text: string; cursor: number } {
-   const inserted = `${token.inline ? '$' : '/'}${name} `;
+   const sigil = token.kind === 'command' && token.inline ? '$' : SIGIL[token.kind];
+   const inserted = `${sigil}${name}${token.kind !== 'command' && name.endsWith('/') ? '' : ' '}`;
    const rest = text.slice(token.end).replace(/^\s+/, '');
    return { text: `${text.slice(0, token.start)}${inserted}${rest}`, cursor: token.start + inserted.length };
 }
@@ -207,12 +226,20 @@ export function listPicker(purpose: ListPurpose, items: PickItem[], selected?: s
    return { kind: 'session', purpose, items, query: '', cursor: 0, selected: selected ?? items[0]?.id, current };
 }
 
-/** The command picker follows the cursor: it shows while the word ending at the cursor is a `/word`. */
-export function commandToken(text: string, cursor: number): CommandToken | undefined {
-   const match = /(^|\s)\/(\S*)$/.exec(text.slice(0, cursor));
-   if (!match || (cursor < text.length && !/\s/.test(text[cursor] ?? ''))) return undefined;
+/**
+ * The picker follows the cursor: it shows while the word ending at the cursor is a `/word` or an `@path`. With
+ * `path`, the word is any path-like word (it has a `/` or starts with `.` or `~`), which Tab completes.
+ */
+export function commandToken(text: string, cursor: number, path = false): CommandToken | undefined {
+   if (cursor < text.length && !/\s/.test(text[cursor] ?? '')) return undefined;
+   const before = text.slice(0, cursor);
+   const match = path ? /(^|\s)()(\S+)$/.exec(before) : /(^|\s)([/@])(\S*)$/.exec(before);
+   if (!match) return undefined;
+   const word = match[3] ?? '';
+   if (path && !/\/|^[.~]/.test(word)) return undefined;
    const start = match.index + (match[1] ?? '').length;
-   return { query: match[2] ?? '', start, end: cursor, inline: text.slice(0, start).trim() !== '' };
+   const kind = path ? 'path' : match[2] === '@' ? 'file' : 'command';
+   return { kind, query: word, start, end: cursor, inline: text.slice(0, start).trim() !== '' };
 }
 
 export function setCommandToken(picker: CommandPicker, token: CommandToken): void {
@@ -302,7 +329,9 @@ export function pickerEvent(picker: Picker, event: { ev: string; act?: string; i
 
 export function pickerNode(picker: Picker, composerEditor: string, draftLength: number): Node {
    const rows = shown(picker);
-   const items = picker.items.map(item => ({
+   // A project can hold thousands of files: a file picker sends only the rows that match.
+   const files = picker.kind === 'command' && picker.token.kind !== 'command';
+   const items = (files ? rows : picker.items).map(item => ({
       id: item.id,
       label: item.label,
       ...(item.detail && item.detail !== item.label ? { detail: item.detail } : {}),
@@ -317,6 +346,17 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
       ...(picker.selected ? { selected: picker.selected } : {}),
       total: picker.items.length,
    };
+   if (files)
+      return node('picker', {
+         ...common,
+         total: rows.length,
+         noun: 'files',
+         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         search: 'bar',
+         query: picker.query,
+         preview: 'none',
+         empty: 'No matching files',
+      });
    if (picker.kind === 'command')
       return node('picker', {
          ...common,

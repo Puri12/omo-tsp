@@ -145,8 +145,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] `tasks: [...]` batch는 child마다 agent 행을 만들고, 각 행에 자기 요약·모델·진행 상황·최종 답을 표시.
      실제 omo QA: 2개 batch 실행 중 화면, 완료 화면, `--continue` 복원
 4. **입력 보조**
-   - [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
-   - [ ] Tab으로 경로 자동완성
+   - [x] `@`로 프로젝트 파일 검색 후 참조 넣기. git이 추적하거나 무시하지 않는 파일과 그 폴더를 보여 주고(git이
+     아니면 `.git`·`node_modules`를 뺀 탐색), 폴더를 고르면 한 단계 아래 목록을 이어서 엽니다
+   - [x] Tab으로 경로 자동완성: `/`가 들었거나 `.`·`~`로 시작하는 단어에서, 후보가 하나면 바로 완성하고 여럿이면
+     목록을 엽니다. 실제 omo QA: `@pick`, `@sr` 폴더 진입, `./RE`·`test/`·`src/` Tab, `@README.md`를 넣은 질문에 모델이
+     파일 내용으로 답함
 5. **셸 연동**
    - [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
      `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토

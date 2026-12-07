@@ -97,10 +97,14 @@ The roadmap is ordered by user-visible impact rather than implementation size.
 
 ### Phase 1 — Restore complete session history
 
-- [ ] Restore tool output and `details` from `get_messages`
-- [ ] Restore edit diffs and written-file previews after `--continue`
-- [ ] Restore tool timing and historical subagent statistics
-- [ ] Add regression fixtures for a resumed transcript with completed tools
+- [x] Restore tool output and `details` from `get_messages`
+- [x] Restore edit diffs and written-file previews after `--continue`
+- [x] Restore tool timing and historical subagent statistics
+- [x] Add regression fixtures for a resumed transcript with completed tools
+
+Phase 1 was verified with a real omo session: after writing and editing `restore.txt`, starting a background
+task, quitting, and reopening with `omo --continue`, the resumed Tern surface restored the edit diff, todo
+state, subagent row, and the final `alpha / BETA / gamma` content.
 
 ### Phase 2 — Complete the live omo surface
 

@@ -5,7 +5,7 @@
  * `coding-agent/src/ui` (MIT).
  */
 import { node, type Node } from '@stencil-hq/tern';
-import { editDiffHunks } from './diff.ts';
+import { editDiffHunks, unifiedDiffHunks } from './diff.ts';
 import { pickerNode, type Picker } from './picker.ts';
 import { toolTodo, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
 
@@ -134,8 +134,10 @@ const outputBody = (block: Tool): Node[] =>
 
 function editLook(block: Tool, cwd: string): ToolLook {
    const path = relative(str(block.args.path) ?? str(block.args.file_path), cwd);
-   const diff = block.status === 'done' ? str(record(block.details).diff) : undefined;
-   const hunks = diff ? editDiffHunks(diff) : [];
+   const details = record(block.details);
+   const diff = block.status === 'done' ? str(details.diff) : undefined;
+   const patch = block.status === 'done' ? str(details.patch) : undefined;
+   const hunks = diff ? editDiffHunks(diff) : patch ? unifiedDiffHunks(patch) : [];
    if (!hunks.length) return { title: 'Edit', target: path, targetKind: 'path', body: [] };
    const lines = hunks.flatMap(hunk => hunk.lines);
    const added = lines.filter(line => line.startsWith('+')).length;

@@ -253,4 +253,50 @@ describe('loadMessages', () => {
       expect(t.blocks[1]).toMatchObject({ kind: 'tool', status: 'done', output: 'ok' });
       expect(t.todo).toEqual([{ name: 'P', items: [{ text: 'a', status: 'done' }] }]);
    });
+
+   test('restores tool output, details and elapsed time from persisted messages', () => {
+      const t = emptyTranscript();
+      loadMessages(t, {
+         messages: [
+            { role: 'assistant', timestamp: 1000, content: [{ type: 'toolCall', id: 'e1', name: 'edit', arguments: { path: 'src/a.ts' } }] },
+            {
+               role: 'toolResult',
+               toolCallId: 'e1',
+               toolName: 'edit',
+               timestamp: 1350,
+               isError: false,
+               content: [{ type: 'text', text: 'Edited src/a.ts' }],
+               details: { patch: '@@ -1,1 +1,1 @@\n-old\n+new\n' },
+            },
+         ],
+      });
+      expect(t.blocks[0]).toMatchObject({ kind: 'tool', output: 'Edited src/a.ts', took: 350 });
+      expect(t.blocks[0]).toMatchObject({ details: { patch: '@@ -1,1 +1,1 @@\n-old\n+new\n' } });
+   });
+
+   test('restores subagent statistics from a persisted task result', () => {
+      const t = emptyTranscript();
+      loadMessages(t, {
+         messages: [
+            { role: 'assistant', content: [{ type: 'toolCall', id: 'task1', name: 'task', arguments: { task_summary: 'Audit it' } }] },
+            {
+               role: 'toolResult',
+               toolCallId: 'task1',
+               toolName: 'task',
+               isError: false,
+               content: [{ type: 'text', text: 'completed' }],
+               details: {
+                  task_id: 'st_1',
+                  status: 'completed',
+                  task_summary: 'Audit it',
+                  category: 'quick',
+                  duration_ms: 1200,
+                  resolved_model: { display: 'Haiku' },
+                  run_stats: { tool_calls: 3, total_tokens: 9000 },
+               },
+            },
+         ],
+      });
+      expect(t.blocks[0]).toMatchObject({ agent: { status: 'done', took: 1200, tools: 3, tokens: 9000 } });
+   });
 });

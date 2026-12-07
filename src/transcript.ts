@@ -263,8 +263,16 @@ function finishTool(tool: Extract<Block, { kind: 'tool' }>, isError: boolean, co
       status: isError ? 'failed' : agentStatus(d.status),
       category: str(d.category) ?? str(tool.args.category),
       model: str(record(d.resolved_model).display) ?? str(record(d.resolved_model).model_id),
+      took: num(d.duration_ms),
+      tools: num(record(d.run_stats).tool_calls),
+      tokens: num(record(d.run_stats).total_tokens),
    };
 }
+
+const timestamp = (value: unknown): number | undefined => {
+   const n = num(value);
+   return n;
+};
 
 /** Fills subagent rows from the `senpi-task.completion` records a task wake message carries. */
 function applyTaskCompletions(t: Transcript, message: Record<string, unknown>): void {
@@ -446,8 +454,18 @@ export function loadMessages(t: Transcript, data: unknown): void {
          for (const part of Array.isArray(message.content) ? message.content.map(record) : []) {
             if (part.type === 'thinking' && str(part.thinking)) reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0 });
             else if (part.type === 'text' && str(part.text)) reply.parts.push({ type: 'text', text: str(part.text) ?? '', live: false });
-            else if (part.type === 'toolCall' && str(part.id))
-               t.blocks.push({ kind: 'tool', id: str(part.id) ?? '', name: str(part.name) ?? 'tool', args: record(part.arguments), status: 'done', output: '' });
+            else if (part.type === 'toolCall' && str(part.id)) {
+               const tool: Extract<Block, { kind: 'tool' }> = {
+                  kind: 'tool',
+                  id: str(part.id) ?? '',
+                  name: str(part.name) ?? 'tool',
+                  args: record(part.arguments),
+                  status: 'done',
+                  output: '',
+                  at: timestamp(message.timestamp),
+               };
+               t.blocks.push(tool);
+            }
          }
          if (reply.parts.length === 0) t.blocks.splice(t.blocks.indexOf(reply), 1);
          else if (message.stopReason === 'aborted') reply.interrupted = true;
@@ -455,6 +473,11 @@ export function loadMessages(t: Transcript, data: unknown): void {
          const tool = findTool(t, str(message.toolCallId) ?? '');
          if (!tool) continue;
          finishTool(tool, message.isError === true, message.content, message.details);
+         const ended = timestamp(message.timestamp);
+         if (ended !== undefined) {
+            if (tool.at !== undefined) tool.took = Math.max(0, ended - tool.at);
+            else tool.took = ended;
+         }
          if (tool.name === 'todo') t.todo = toolTodo(message.details) ?? t.todo;
       } else if (message.customType === TASK_WAKE_MESSAGE) {
          applyTaskCompletions(t, message);

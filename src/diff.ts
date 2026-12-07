@@ -33,3 +33,28 @@ export function editDiffHunks(diff: string): Hunk[] {
    }
    return hunks;
 }
+
+/** Reads a unified patch saved in a tool result into the same hunks used by the live edit renderer. */
+export function unifiedDiffHunks(patch: string): Hunk[] {
+   const hunks: Hunk[] = [];
+   let hunk: Hunk | undefined;
+   let oldLine = 0;
+   let newLine = 0;
+   for (const raw of patch.split('\n')) {
+      const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+      if (header) {
+         oldLine = Number(header[1]);
+         newLine = Number(header[2]);
+         hunk = { oldStart: oldLine, newStart: newLine, lines: [] };
+         hunks.push(hunk);
+         continue;
+      }
+      if (!hunk || raw.startsWith('\\')) continue;
+      const marker = raw[0];
+      if (marker !== ' ' && marker !== '+' && marker !== '-') continue;
+      hunk.lines.push(marker + raw.slice(1));
+      if (marker !== '+') oldLine++;
+      if (marker !== '-') newLine++;
+   }
+   return hunks;
+}

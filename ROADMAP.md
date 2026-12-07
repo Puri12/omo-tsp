@@ -151,8 +151,9 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      목록을 엽니다. 실제 omo QA: `@pick`, `@sr` 폴더 진입, `./RE`·`test/`·`src/` Tab, `@README.md`를 넣은 질문에 모델이
      파일 내용으로 답함
 5. **셸 연동**
-   - [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
-     `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토
+   - [x] `omo -r`/`omo --resume`도 omo-tsp로 열고, 시작하자마자 세션 picker를 띄웁니다. omo-tsp는 `-r`/`--resume`을
+     omo rpc에 넘기지 않고, Tern 밖에서는 원래 omo가 그대로 받습니다. `~/.zshrc`의 `omo` 함수도 같은 옵션을 omo-tsp로
+     보내도록 바꿨습니다. 실제 QA: `zsh -ic 'omo --resume'` → picker → 세션 열기
 
 ### P2 — 표시만 빠짐
 

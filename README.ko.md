@@ -131,10 +131,11 @@ bun src/main.ts [omo 옵션…]  # 예: --continue, --session <파일>, --model 
 ```
 
 모든 인자는 `omo --mode rpc`로 전달됩니다. `--continue` 세션은 시작할 때 history를 복원합니다.
+`-r`/`--resume`만 예외로, omo-tsp가 시작하면서 자체 세션 picker를 엽니다.
 TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합니다.
 
-로컬 Tern shortcut에서는 `omo --continue` 같은 session option이 이 클라이언트로 연결됩니다.
-일반 메시지, `omo update`, `-p`, `--resume`은 원래 omo CLI로 남아 있습니다.
+로컬 Tern shortcut에서는 `omo --continue`, `omo --resume` 같은 session option이 이 클라이언트로
+연결됩니다. 일반 메시지, `omo update`, `-p`는 원래 omo CLI로 남아 있습니다.
 
 | 키 | 동작 |
 | --- | --- |

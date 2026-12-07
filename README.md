@@ -136,11 +136,12 @@ bun install
 bun src/main.ts [omo args…]      # e.g. --continue, --session <file>, --model <id>
 ```
 
-Every argument goes to `omo --mode rpc`; a resumed session's history is drawn on start. Outside Tern (no TSP
-handshake), `omo-tsp` falls back to running omo with the same arguments.
+Every argument goes to `omo --mode rpc`; a resumed session's history is drawn on start. `-r`/`--resume` is the
+exception: omo-tsp opens its own session picker on start instead. Outside Tern (no TSP handshake), `omo-tsp`
+falls back to running omo with the same arguments.
 
-For the local Tern shortcut, the shell function routes session options such as `omo --continue` to this
-client. A plain message, `omo update`, `-p` and `--resume` remain with the original omo CLI.
+For the local Tern shortcut, the shell function routes session options such as `omo --continue` and
+`omo --resume` to this client. A plain message, `omo update` and `-p` remain with the original omo CLI.
 
 | Key | Does |
 | --- | --- |

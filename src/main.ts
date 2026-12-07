@@ -65,6 +65,10 @@ const FILES_FRESH_MS = 10_000;
 
 const args = process.argv.slice(2);
 const command = process.env.OMO_TSP_COMMAND ?? 'omo';
+/** `-r`/`--resume` is omo's terminal session picker; omo-tsp opens its own instead, so omo's rpc mode never sees it. */
+const RESUME_FLAGS = new Set(['-r', '--resume']);
+const resume = args.some(arg => RESUME_FLAGS.has(arg));
+const omoArgs = args.filter(arg => !RESUME_FLAGS.has(arg));
 
 let onPastePacket: (packet: string) => void = () => {};
 const session = await connect({
@@ -206,7 +210,7 @@ if (!session) {
 
    let rpc: OmoRpc | undefined;
    try {
-      rpc = await OmoRpc.start(command, args, process.cwd());
+      rpc = await OmoRpc.start(command, omoArgs, process.cwd());
    } catch (error) {
       exited = true;
       notice(transcript, `Cannot start ${command}: ${(error as Error).message}. Press Enter to quit.`, 'error');
@@ -321,6 +325,7 @@ if (!session) {
       picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile);
       schedule();
    };
+   if (resume && ready) openSessionPicker().catch(report('Listing sessions'));
 
    const replaceSession = async (open: (omo: OmoRpc) => Promise<unknown>): Promise<void> => {
       if (!rpc || exited) return;

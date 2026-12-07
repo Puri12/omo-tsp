@@ -90,6 +90,11 @@ export class OmoRpc {
       return this.#request({ type: 'abort_bash' });
    }
 
+   /** Replaces a queued input's text in place; `{ status }` is `edited`, `already_delivered` or `not_found`. */
+   editQueued(queuedId: string, text: string): Promise<unknown> {
+      return this.#request({ type: 'edit_queued_message', queuedId, text });
+   }
+
    dequeue(queuedId: string): Promise<unknown> {
       return this.#request({ type: 'dequeue_message', queuedId });
    }

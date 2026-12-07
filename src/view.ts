@@ -22,6 +22,8 @@ export interface ViewState {
    now: number;
    cwd: string;
    picker?: Picker;
+   /** The queued input whose text the composer is editing; Enter replaces it in place. */
+   editingQueued?: string;
    /** The blob id of an image sent to Tern (`session.blob`), for thumbnails. */
    blobOf(image: MessageImage): string;
 }
@@ -34,6 +36,7 @@ export const SUBMIT_ACTION = 'submit';
 export const INTERRUPT_ACTION = 'interrupt';
 export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
 export const DEQUEUE_ACTION_PREFIX = 'dequeue:';
+export const EDIT_QUEUED_ACTION_PREFIX = 'edit-queued:';
 export const DISMISS_ACTION = 'dismiss';
 
 type Tool = Extract<Block, { kind: 'tool' }>;
@@ -609,7 +612,19 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
                      spans: [{ t: input.mode === 'steer' ? 'Steer' : 'After turn', s: 'muted' }],
                      wrap: 'none',
                   }),
-                  node('text', { key: 'text', text: input.text, wrap: 'word', grow: 1 }),
+                  node('text', {
+                     key: 'text',
+                     ...(state.editingQueued === input.id ? { spans: [{ t: 'Editing in the composer…', s: 'accent' }] } : { text: input.text }),
+                     wrap: 'word',
+                     grow: 1,
+                  }),
+                  node('button', {
+                     key: 'edit',
+                     icon: 'pencil',
+                     variant: 'quiet',
+                     title: 'Edit this queued message',
+                     actions: { click: `${EDIT_QUEUED_ACTION_PREFIX}${input.id}` },
+                  }),
                   node('button', {
                      key: 'remove',
                      icon: 'x',
@@ -635,7 +650,7 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
                   key: 'input',
                   text: state.draft.text,
                   cursor: state.draft.cursor,
-                  placeholder: state.ready ? 'What are we cooking?' : 'Starting omo…',
+                  placeholder: state.editingQueued ? 'Edit the queued message; Enter saves it' : state.ready ? 'What are we cooking?' : 'Starting omo…',
                   markdown: true,
                   maxLines: 12,
                   typeahead: !state.ready,

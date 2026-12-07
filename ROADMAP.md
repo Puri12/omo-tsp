@@ -67,7 +67,9 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] 작업 중 Alt+Enter는 follow-up(일이 다 끝난 뒤 처리), Enter는 steer. 작업 중이 아닐 때 Alt+Enter는 줄바꿈 그대로
    - [x] 대기 중인 메시지를 입력창 위에 Steer / After turn으로 표시(`queue_update`), ×로 지우기(`dequeue_message`)
    - [x] Alt+Up으로 대기 메시지를 입력창으로 되돌리기, Esc·Ctrl+C로 중단하면 대기 메시지를 입력창으로 복원(`clear_queue`)
-   - [ ] 대기 메시지 텍스트 직접 고치기(`edit_queued_message`): 지금은 Alt+Up으로 되돌려 고친 뒤 다시 보내는 방식
+   - [x] 대기 메시지 텍스트 직접 고치기(`edit_queued_message`): 대기 행의 ✎를 누르면 입력창에서 고치고 Enter로 제자리
+     교체(순서·모드 유지). 이미 omo가 가져간 뒤라면 고친 내용을 새 메시지로 보냅니다. 실제 omo QA: 20초 eval 턴 중
+     follow-up을 고치자 고친 내용만 턴 뒤에 전달됨
    - 실제 omo QA: steer는 진행 중인 턴에, follow-up은 턴이 끝난 뒤 순서대로 전달됨. Alt+Up과 Esc로 되돌린
      메시지는 omo에 전달되지 않고 입력창에 남음. × 버튼 클릭은 단위 테스트와 rpc 계약으로만 확인
 2. **모르는 질문 창의 자동 "취소"** (완료)
@@ -225,10 +227,10 @@ bun test
 bun run typecheck
 ```
 
-Phase 4 기준 결과:
+로드맵 완료 시점(2026-12-08) 결과:
 
-- 28개 테스트 통과
+- 58개 테스트 통과
 - snapshot 1개 통과
 - `tsc --noEmit` 통과
-- fake omo lifecycle 실제 Tern QA 통과
+- 항목마다 실제 omo 또는 fake omo fixture로 Tern QA 통과(각 항목에 기록)
 - QA 후 소유 프로세스 정리 및 작업 트리 clean

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Tree } from '@stencil-hq/tern';
 import { emptyTranscript } from '../src/transcript.ts';
-import { COMPOSER_ID, DEQUEUE_ACTION_PREFIX, DIALOG_EDITOR_ID, view } from '../src/view.ts';
+import { COMPOSER_ID, DEQUEUE_ACTION_PREFIX, DIALOG_EDITOR_ID, EDIT_QUEUED_ACTION_PREFIX, view } from '../src/view.ts';
 
 function ids(tree: Tree): string[] {
    return [tree.id, ...tree.children.flatMap(ids)];
@@ -41,6 +41,10 @@ test('queued messages show above the composer with their mode and a remove actio
    expect(dock).toContain('After turn');
    expect(dock).toContain('then write the summary');
    expect(dock).toContain(`${DEQUEUE_ACTION_PREFIX}q_2`);
+   expect(dock).toContain(`${EDIT_QUEUED_ACTION_PREFIX}q_2`);
+   const editing = JSON.stringify(new Tree('dock', view({ transcript, draft: { text: 'then write it', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob', editingQueued: 'q_2' }).dock));
+   expect(editing).toContain('Editing in the composer');
+   expect(editing).not.toContain('then write the summary');
    transcript.queue = [];
    expect(JSON.stringify(new Tree('dock', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob' }).dock))).not.toContain('"chatPart":"queue"');
 });

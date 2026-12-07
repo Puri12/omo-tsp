@@ -100,7 +100,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
 | Composer extras | Supported | Plain text, paste, `/` commands, `!command`, `@` file search and Tab path completion | None known |
-| Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
+| Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with ✎ to edit in place and × to remove; Alt+Up or an interrupt brings them back to the composer | None known |
 | pi plugin screens | Supported | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); a command that draws its own terminal screen opens in plain omo in a split below | That split is a separate omo session: only what the command saves (settings, files) carries over |
 
 ## Progress

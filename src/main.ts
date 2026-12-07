@@ -51,6 +51,7 @@ import {
    ATTACHMENT_PREFIX,
    COMPOSER_ID,
    DEQUEUE_ACTION_PREFIX,
+   EDIT_QUEUED_ACTION_PREFIX,
    DISMISS_ACTION,
    DIALOG_EDITOR_ID,
    DIALOG_ID,
@@ -109,6 +110,8 @@ if (!session) {
    const undo = new Map<string, Editable[]>();
    let picker: Picker | undefined;
    let pickedThinking: string | undefined;
+   /** The queued input the composer is editing, with the draft it set aside. */
+   let editingQueued: { id: string; mode: 'steer' | 'followUp'; aside: string } | undefined;
    let commandPickerDismissed = false;
    let commands: unknown;
    let files: { at: number; list: string[] } | undefined;
@@ -125,7 +128,8 @@ if (!session) {
 
    const render = (): void => {
       timer = undefined;
-      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf }));
+      if (editingQueued && !transcript.queue.some(input => input.id === editingQueued?.id)) editingQueued = undefined;
+      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id }));
       const dialog = transcript.dialogs[0];
       const focus =
          picker && picker.kind !== 'command' ? null : dialog?.method === 'input' || dialog?.method === 'editor' ? DIALOG_EDITOR_ID : COMPOSER_ID;
@@ -611,6 +615,29 @@ if (!session) {
    const shellRunning = (): boolean => transcript.blocks.some(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
 
    /** `later` queues a follow-up while a turn runs; otherwise a message sent during a turn steers it. */
+   const startQueuedEdit = (id: string): void => {
+      const input = transcript.queue.find(queued => queued.id === id);
+      if (!input) return;
+      editingQueued = { id, mode: input.mode, aside: editingQueued?.aside ?? draft.text };
+      remember(COMPOSER_ID, draft);
+      draft.text = input.text;
+      draft.cursor = input.text.length;
+   };
+
+   /** Replaces the queued text in place; one already handed to omo is sent again, in its own mode. */
+   const saveQueuedEdit = async (editing: { id: string; mode: 'steer' | 'followUp'; aside: string }, text: string): Promise<void> => {
+      editingQueued = undefined;
+      draft.text = editing.aside;
+      draft.cursor = editing.aside.length;
+      if (!rpc || !text) return;
+      const result = (await rpc.editQueued(editing.id, text)) as { status?: string } | null;
+      if (result?.status !== 'edited') {
+         notice(transcript, 'omo had already taken that message, so the edited text went as a new one.', 'warning');
+         deliver(text, transcript.working ? editing.mode : 'now', []);
+      }
+      schedule();
+   };
+
    /** `asTyped` sends a bare `/command` as is, without first offering the arguments its extension lists. */
    const send = (text: string, later = false, asTyped = false): boolean => {
       const trimmed = text.trim();
@@ -623,6 +650,10 @@ if (!session) {
       draft.images = [];
       undo.delete(COMPOSER_ID);
       picker = undefined;
+      if (editingQueued) {
+         saveQueuedEdit(editingQueued, trimmed).catch(report('Editing the queued message'));
+         return true;
+      }
       if (trimmed === '/model') {
          openModelPicker().catch(report('Listing models'));
          return true;
@@ -804,6 +835,10 @@ if (!session) {
       }
       if (event.ev === 'action' && event.act === INTERRUPT_ACTION) {
          interrupt();
+         return true;
+      }
+      if (event.ev === 'action' && event.act?.startsWith(EDIT_QUEUED_ACTION_PREFIX)) {
+         startQueuedEdit(event.act.slice(EDIT_QUEUED_ACTION_PREFIX.length));
          return true;
       }
       if (event.ev === 'action' && event.act?.startsWith(DEQUEUE_ACTION_PREFIX)) {

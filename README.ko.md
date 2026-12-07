@@ -10,6 +10,8 @@
 
 영문 문서: [README.md](README.md)
 
+Roadmap: [ROADMAP.md](ROADMAP.md)
+
 ## 왜 필요한가
 
 `omo-acp`는 omo를 Tern의 일반 ACP 채팅 안에 넣습니다. `omo-tsp`는 화면 전체를 직접 소유하는 방식입니다.
@@ -74,15 +76,15 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Prompt·답변·스트리밍 Markdown | 지원 | 텍스트, 목록, 표, 링크와 code가 실시간 렌더링됨 | 알려진 문제 없음 |
 | Thinking block | 지원 | 실행 중 `Thinking…`, 완료 후 `Thought for Ns` 표시 | 복원된 과거 thinking은 원래 duration이 없음 |
 | Tool card | 지원 | 상태, timer, target, output과 전용 card 표시 | 알 수 없는 도구는 일반 card로 표시 |
-| `--continue` 후 tool history | 부분 지원 | tool 이름, 인자, 완료 상태 복원 | output·details·diff·timing은 저장 데이터에 따라 제한 |
-| `read` output | 지원 | Read card 내부에 파일 내용 표시 | 없음 |
-| Edit·write diff | 지원 | 단어 단위 diff와 `+N −M` 표시 | 오래된 세션의 정보는 저장 형식에 의존 |
+| `--continue` 후 tool history | 부분 지원 | tool 이름, 인자, output, details와 timing 복원 | 저장 형식에 없는 필드는 복원할 수 없음 |
+| `read` output | 지원 | Read card 내부에 파일 내용 표시 | 알려진 문제 없음 |
+| Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
 | Background subagent | 지원 | 실행 row와 모델·도구·토큰·시간·결과 표시 | 오래된 세션은 통계가 제한될 수 있음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시 | 복잡한 다중 필드 editor는 단순화됨 |
-| 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain 상세는 별도 표시하지 않음 |
-| Retry·fallback | 지원 | 시작·완료·실패·fallback 이유와 모델 전환 표시 | 알려진 문제 없음 |
-| Compaction | 지원 | 시작·성공·취소·실패와 token 요약 표시 | 실제 이벤트는 context가 충분할 때 발생 |
+| 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 별도 graph가 아니라 notice로 표시 |
+| Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |
+| Compaction | 지원 | 시작·성공·취소·실패와 token 요약 표시 | compaction을 일으킬 만큼 context가 필요 |
 | Status bar (`setStatus`) | 지원 | 상태 chip과 pi-eni mode pill 표시 | widget 전용 layout은 별도 보존하지 않음 |
 | Extension widget (`setWidget`) | 지원 | 문자열 widget, 배치와 action button 표시 | component factory widget은 RPC에서 전달되지 않음 |
 | Editor update (`set_editor_text`) | 지원 | omo가 composer/editor 텍스트를 변경 | 알려진 문제 없음 |
@@ -90,57 +92,18 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 이미지와 attachment | 지원 | pill, thumbnail, zoomable image 표시 | SVG 텍스트는 Tern SVG renderer에 의존 |
 | Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
 
-## Roadmap
+## 진행 현황
 
-### Phase 1 — 세션 history 복원
+Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 상세 fixture matrix는
+[ROADMAP.md](ROADMAP.md)에서 관리합니다.
 
-- [x] `get_messages`의 tool output과 `details` 복원
-- [x] `--continue` 후 edit diff와 write preview 복원
-- [x] tool timing과 과거 subagent 통계 복원
-- [x] 완료된 tool이 있는 resumed transcript 회귀 fixture 추가
+- 완료: 세션 history 복원
+- 완료: live omo surface와 Read/widget/editor/cost 지원
+- 완료: compaction·retry·fallback 상태 notice
+- 완료: RPC fixture와 compatibility snapshot
+- 잔여: 알 수 없는 extension UI metadata 보존
 
-실제 omo 세션에서 파일을 작성·수정하고 background task를 실행한 뒤 종료 및 `omo --continue`를
-수행해 Edit diff, todo, subagent row와 최종 파일 내용을 확인했습니다.
-
-### Phase 2 — live omo surface 완성
-
-- [x] `setWidget`을 네이티브 composer/transcript node로 렌더링
-- [x] `set_editor_text`를 활성 composer/editor에 반영
-- [x] `setSubagentCost`를 composer usage footer에 표시
-- [x] Read output을 펼칠 수 있는 전용 body로 표시
-
-### Phase 3 — runtime 전환 표시
-
-- [x] compaction 완료·취소·실패와 context 전후 token notice 표시
-- [x] retry 완료와 fallback 이유 표시
-- [x] fallback 모델과 chain 정보 표시
-- [ ] 알 수 없는 extension UI metadata를 자동으로 버리지 않고 더 보존
-
-### Phase 4 — 호환성 범위 확대
-
-- [x] 지원 RPC 이벤트와 extension UI method fixture 추가
-- [x] compaction·retry·fallback fixture QA 시나리오 추가
-- [x] dialog·widget·custom message snapshot 추가
-- [x] support status 표와 fixture matrix 동기화
-
-## Fixture matrix
-
-모델 token을 사용하지 않고 지원 이벤트를 재생하려면 다음 fixture를 사용합니다.
-
-```sh
-OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
-```
-
-composer에 시나리오 이름을 입력합니다.
-
-| 시나리오 | 검증 범위 |
-| --- | --- |
-| `tools` | todo, read, grep, edit, write, eval, bash, web search |
-| `agents` | background task 시작·완료·통계 |
-| `ask` | select, confirm, input dialog |
-| `errors` | notify, extension error, retry start, failed tool |
-| `stream` | thinking, Markdown 표, fenced code, 목록 |
-| `lifecycle` | widget, editor text, subagent cost, compaction, retry, fallback, custom wake |
+모델 token을 사용하지 않는 fixture 실행법과 시나리오 목록은 [ROADMAP.md](ROADMAP.md)를 참고하세요.
 
 ## 빠른 시작
 
@@ -163,6 +126,8 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | 빈 입력창에서 ↑ | 이전 prompt 불러오기 |
 | `/` | command picker 열기 |
 | Ctrl+L | model picker 열기 |
+| `/sessions`, `/resume` | 이 폴더에 저장된 세션 목록(최신순)을 열고 Enter로 선택한 세션 열기 |
+| `/new` | 새 세션 시작 |
 | Ctrl+C | 실행 중이면 중단, 아니면 draft 삭제, 다시 누르면 종료 |
 | 빈 입력창에서 Ctrl+D, `/exit` | 종료 |
 

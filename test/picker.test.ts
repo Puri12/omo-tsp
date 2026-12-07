@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Key } from '@stencil-hq/tern';
-import { choicePicker, commandPicker, commandQuery, modelPicker, pickerEvent, pickerKey, shown } from '../src/picker.ts';
+import { choicePicker, commandPicker, commandQuery, modelPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
 
 const key = (name: string, extra: Partial<Key> = {}): Key =>
    ({ name, ctrl: false, alt: false, shift: false, meta: false, ...extra }) as Key;
@@ -39,6 +39,29 @@ describe('choice picker', () => {
       for (const ch of 'au') pickerKey(picker, key(ch, { text: ch }));
       expect(shown(picker).map(item => item.id)).toEqual(['auto']);
       expect(pickerKey(picker, key('enter'))).toEqual({ type: 'run', text: '/eni auto' });
+   });
+});
+
+describe('session picker', () => {
+   const sessions = [
+      { path: '/s/b.jsonl', id: 'b', at: 2, name: 'Fix the build' },
+      { path: '/s/a.jsonl', id: 'a', at: 1, firstPrompt: 'write the docs\nand push' },
+      { path: '/s/empty.jsonl', id: 'empty', at: 0 },
+   ];
+
+   test('opens on the current session, labels rows by name or first prompt, and opens the picked one', () => {
+      const picker = sessionPicker(sessions, '/s/b.jsonl');
+      expect(picker.selected).toBe('/s/b.jsonl');
+      expect(picker.items.map(item => item.label)).toEqual(['Fix the build', 'write the docs']);
+      expect(sessionPicker(sessions, '/s/empty.jsonl').items.find(item => item.id === '/s/empty.jsonl')?.label).toBe('New session');
+      for (const ch of 'docs') pickerKey(picker, key(ch, { text: ch }));
+      expect(shown(picker).map(item => item.id)).toEqual(['/s/a.jsonl']);
+      expect(pickerKey(picker, key('enter'))).toEqual({ type: 'session', path: '/s/a.jsonl' });
+      expect(pickerEvent(picker, { ev: 'activate', item: '/s/b.jsonl' })).toEqual({ type: 'session', path: '/s/b.jsonl' });
+   });
+
+   test('the command picker offers the sessions commands omo-tsp runs itself', () => {
+      expect(shown(commandPicker(commands, 'session')).map(item => item.label)).toEqual(['/sessions', '/new']);
    });
 });
 

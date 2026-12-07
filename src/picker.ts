@@ -1,5 +1,6 @@
 import { node, type Key, type Node } from '@stencil-hq/tern';
 import { editDraft } from './draft.ts';
+import type { SessionSummary } from './sessions.ts';
 import type { ModelRef } from './transcript.ts';
 
 export interface PickItem {
@@ -37,7 +38,22 @@ export interface ChoicePicker {
    selected?: string;
 }
 
-export type Picker = ModelPicker | CommandPicker | ChoicePicker;
+export interface SessionPicker {
+   kind: 'session';
+   items: PickItem[];
+   query: string;
+   cursor: number;
+   selected?: string;
+   current?: string;
+}
+
+export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
+
+/** omo's TUI builtins that its rpc mode refuses as `interactive_only`; omo-tsp runs them itself. */
+const LOCAL_COMMANDS: readonly PickItem[] = [
+   { id: 'sessions', label: '/sessions', detail: 'Open a saved session from this folder' },
+   { id: 'new', label: '/new', detail: 'Start a new session' },
+];
 
 /**
  * Commands that pick their argument through a terminal-only picker (`ctx.ui.custom()`), which omo's rpc mode
@@ -76,7 +92,8 @@ export type PickerOutcome =
    | { type: 'model'; model: ModelRef }
    | { type: 'thinking'; level: string }
    | { type: 'command'; name: string }
-   | { type: 'run'; text: string };
+   | { type: 'run'; text: string }
+   | { type: 'session'; path: string };
 
 export const PICKER_ID = 'layer.picker';
 const CHOOSE_ACTION = 'choose';
@@ -115,9 +132,26 @@ export function commandPicker(commands: unknown, query: string): CommandPicker {
       const name = command.source === 'skill' && !command.name.startsWith('skill:') ? `skill:${command.name}` : command.name;
       return [{ id: name, label: `/${name}`, detail: typeof command.description === 'string' ? command.description : undefined }];
    });
-   const picker: CommandPicker = { kind: 'command', items, query };
+   const picker: CommandPicker = { kind: 'command', items: [...LOCAL_COMMANDS, ...items], query };
    reselect(picker);
    return picker;
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+const localTime = (ms: number): string => {
+   const d = new Date(ms);
+   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** Sessions with neither a prompt nor a name hold nothing to resume, so only the current one of them is listed. */
+export function sessionPicker(sessions: readonly SessionSummary[], current: string | undefined): SessionPicker {
+   const resumable = sessions.filter(session => session.firstPrompt || session.name || session.path === current);
+   const items = resumable.map(session => ({
+      id: session.path,
+      label: (session.name ?? session.firstPrompt?.split('\n')[0] ?? 'New session').slice(0, 120),
+      detail: localTime(session.at),
+   }));
+   return { kind: 'session', items, query: '', cursor: 0, selected: current ?? items[0]?.id, current };
 }
 
 /** The command picker follows the draft: it shows while the draft is one `/word` being typed. */
@@ -155,6 +189,17 @@ function chosenModel(picker: ModelPicker): PickerOutcome {
    return { type: 'model', model: { provider: item.provider, id: item.detail, name: item.label } };
 }
 
+function chosen(picker: Exclude<Picker, CommandPicker>): PickerOutcome {
+   switch (picker.kind) {
+      case 'model':
+         return chosenModel(picker);
+      case 'choice':
+         return chosenChoice(picker);
+      case 'session':
+         return picker.selected ? { type: 'session', path: picker.selected } : { type: 'none' };
+   }
+}
+
 /** Applies a key to an open picker; `unhandled` hands it to the composer, which owns the command picker's typing. */
 export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled' {
    if (key.name === 'escape') return { type: 'close' };
@@ -167,7 +212,7 @@ export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled'
          return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
       return 'unhandled';
    }
-   if (key.name === 'enter') return picker.kind === 'model' ? chosenModel(picker) : chosenChoice(picker);
+   if (key.name === 'enter') return chosen(picker);
    if (picker.kind === 'model' && key.name === 'left' && key.alt) return shiftThinking(picker, -1);
    if (picker.kind === 'model' && key.name === 'right' && key.alt) return shiftThinking(picker, 1);
    const field = { text: picker.query, cursor: picker.cursor };
@@ -186,17 +231,13 @@ export function pickerEvent(picker: Picker, event: { ev: string; act?: string; i
    }
    if (event.ev === 'activate' && event.item) {
       picker.selected = event.item;
-      if (picker.kind === 'model') return chosenModel(picker);
-      return picker.kind === 'choice' ? chosenChoice(picker) : { type: 'command', name: event.item };
+      return picker.kind === 'command' ? { type: 'command', name: event.item } : chosen(picker);
    }
    if (event.ev === 'action' && picker.kind === 'model' && event.act === 'level' && typeof event.value === 'string') {
       picker.thinking = event.value;
       return { type: 'thinking', level: event.value };
    }
-   if (event.ev === 'action' && event.act === CHOOSE_ACTION) {
-      if (picker.kind === 'model') return chosenModel(picker);
-      if (picker.kind === 'choice') return chosenChoice(picker);
-   }
+   if (event.ev === 'action' && event.act === CHOOSE_ACTION && picker.kind !== 'command') return chosen(picker);
    if (event.ev === 'action' && (event.act === 'close' || event.act === 'cancel')) return { type: 'close' };
    return { type: 'none' };
 }
@@ -227,6 +268,22 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
          query: picker.query,
          preview: 'none',
          empty: 'No matching commands',
+      });
+   if (picker.kind === 'session')
+      return node('picker', {
+         ...common,
+         title: 'Sessions',
+         noun: 'sessions',
+         anchor: 'composer',
+         query: picker.query,
+         cursor: picker.cursor,
+         preview: 'none',
+         empty: 'No saved sessions in this folder',
+         ...(picker.current ? { current: [picker.current] } : {}),
+         actions: [
+            { id: 'close', label: 'Close', keys: ['escape'] },
+            { id: CHOOSE_ACTION, label: 'Open', keys: ['enter'], primary: true },
+         ],
       });
    if (picker.kind === 'choice')
       return node('picker', {

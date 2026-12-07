@@ -103,6 +103,14 @@ export class OmoRpc {
       return this.#request({ type: 'set_thinking_level', level });
    }
 
+   switchSession(sessionPath: string): Promise<unknown> {
+      return this.#request({ type: 'switch_session', sessionPath });
+   }
+
+   newSession(): Promise<unknown> {
+      return this.#request({ type: 'new_session' });
+   }
+
    getSessionStats(): Promise<unknown> {
       return this.#request({ type: 'get_session_stats' });
    }

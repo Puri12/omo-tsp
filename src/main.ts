@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { execFile, spawn } from 'node:child_process';
+import { dirname } from 'node:path';
 import { connect, type Key, type TspEvent } from '@stencil-hq/tern';
 import pkg from '../package.json' with { type: 'json' };
 import { editDraft, type Editable } from './draft.ts';
@@ -14,9 +15,11 @@ import {
    type Picker,
    type PickerOutcome,
    choicePicker,
+   sessionPicker,
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
+import { listSessions } from './sessions.ts';
 import {
    applyEvent,
    applySessionStats,
@@ -65,7 +68,7 @@ if (!session) {
 } else {
    // The published SDK (0.2.0) cannot send `chat: true`; Tern reads the `omp.session` role as a chat session.
    const surface = session.open({ id: 'omo', mode: 'inline', role: 'omp.session', title: 'omo' });
-   const transcript = emptyTranscript();
+   let transcript = emptyTranscript();
    const draft: Draft = { text: '', cursor: 0, images: [] };
    const blobs = new Map<string, string>();
    const blobOf = (image: MessageImage): string => {
@@ -82,6 +85,7 @@ if (!session) {
    let pickedThinking: string | undefined;
    let commandPickerDismissed = false;
    let commands: unknown;
+   let sessionFile: string | undefined;
    let ready = false;
    let exited = false;
    let focused: string | null | undefined;
@@ -141,6 +145,34 @@ if (!session) {
       }
    });
 
+   const refreshStats = (omo: OmoRpc): void => {
+      omo.getSessionStats()
+         .then(stats => {
+            applySessionStats(transcript, stats);
+            schedule();
+         })
+         .catch(report('Reading session stats'));
+   };
+
+   /** Draws omo's current session; `replace` starts from an empty transcript, keeping extension status chips. */
+   const loadSession = async (omo: OmoRpc, replace: boolean): Promise<void> => {
+      const state = (await omo.getState()) as {
+         model?: unknown;
+         thinkingLevel?: string;
+         sessionName?: string;
+         sessionFile?: string;
+         isStreaming?: boolean;
+      };
+      if (replace) transcript = { ...emptyTranscript(), status: transcript.status, version: transcript.version };
+      transcript.model = modelRef(state.model);
+      transcript.thinking = state.thinkingLevel;
+      transcript.title = state.sessionName;
+      transcript.working = state.isStreaming === true;
+      sessionFile = state.sessionFile;
+      loadMessages(transcript, await omo.getMessages());
+      refreshStats(omo);
+   };
+
    let rpc: OmoRpc | undefined;
    try {
       rpc = await OmoRpc.start(command, args, process.cwd());
@@ -152,14 +184,6 @@ if (!session) {
 
    if (rpc) {
       const omo = rpc;
-      const refreshStats = (): void => {
-         omo.getSessionStats()
-            .then(stats => {
-               applySessionStats(transcript, stats);
-               schedule();
-            })
-            .catch(report('Reading session stats'));
-      };
       omo.onEvent = event => {
          if (event.type === 'extension_ui_request') {
             if (applyUiRequest(transcript, event) === 'answer' && typeof event.id === 'string')
@@ -170,7 +194,7 @@ if (!session) {
             }
          } else {
             applyEvent(transcript, event, Date.now());
-            if (event.type === 'agent_settled') refreshStats();
+            if (event.type === 'agent_settled') refreshStats(omo);
          }
          schedule();
       };
@@ -182,14 +206,8 @@ if (!session) {
          schedule();
       };
       try {
-         const state = (await omo.getState()) as { model?: unknown; thinkingLevel?: string; sessionName?: string; isStreaming?: boolean };
-         transcript.model = modelRef(state.model);
-         transcript.thinking = state.thinkingLevel;
-         transcript.title = state.sessionName;
-         transcript.working = state.isStreaming === true;
-         loadMessages(transcript, await omo.getMessages());
+         await loadSession(omo, false);
          ready = true;
-         refreshStats();
       } catch (error) {
          report('Loading the session')(error);
       }
@@ -252,6 +270,25 @@ if (!session) {
       schedule();
    };
 
+   const openSessionPicker = async (): Promise<void> => {
+      if (!rpc || exited) return;
+      if (!sessionFile) {
+         notice(transcript, 'This session is not saved, so there are no saved sessions to list.', 'warning');
+         schedule();
+         return;
+      }
+      picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile);
+      schedule();
+   };
+
+   const replaceSession = async (open: (omo: OmoRpc) => Promise<unknown>): Promise<void> => {
+      if (!rpc || exited) return;
+      const result = (await open(rpc)) as { cancelled?: boolean } | null;
+      if (result?.cancelled) notice(transcript, 'An extension kept the current session open.', 'warning');
+      else await loadSession(rpc, true);
+      schedule();
+   };
+
    const syncCommandPicker = async (): Promise<void> => {
       const query = commandQuery(draft.text);
       if (query === undefined) commandPickerDismissed = false;
@@ -300,6 +337,10 @@ if (!session) {
          case 'run':
             send(outcome.text);
             return;
+         case 'session':
+            picker = undefined;
+            if (outcome.path !== sessionFile) replaceSession(omo => omo.switchSession(outcome.path)).catch(report('Opening the session'));
+            return;
          case 'none':
             return;
       }
@@ -318,6 +359,14 @@ if (!session) {
       picker = undefined;
       if (trimmed === '/model') {
          openModelPicker().catch(report('Listing models'));
+         return true;
+      }
+      if (trimmed === '/sessions' || trimmed === '/resume') {
+         openSessionPicker().catch(report('Listing sessions'));
+         return true;
+      }
+      if (trimmed === '/new') {
+         replaceSession(omo => omo.newSession()).catch(report('Starting a new session'));
          return true;
       }
       const choices = choicePicker(trimmed);

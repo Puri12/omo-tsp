@@ -6,8 +6,9 @@ English README: [README.md](README.md) · 한국어 README: [README.ko.md](READM
 
 ## 현재 상태
 
-Phase 1부터 Phase 4까지의 주요 구현은 완료되었습니다. 현재 남은 업무는 Phase 3에서 이월된
-알 수 없는 extension UI metadata 보존입니다.
+Phase 1부터 Phase 4까지의 주요 구현과 `/sessions`·`/resume`·`/new`는 완료되었습니다. 남은 업무는
+아래 [남은 업무](#남은-업무)에 있습니다: 알 수 없는 extension UI metadata 보존, 남은 omo TUI 전용 명령,
+입력창 기능, 환경·연동 항목입니다.
 
 ## 완료된 Phase
 
@@ -67,14 +68,52 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 ### 2. 남은 omo TUI 전용 명령
 
-omo의 rpc 모드는 TUI 전용 명령을 `interactive_only`로 거절합니다. `/sessions`·`/resume`·`/new`·`/model`은
-omo-tsp가 직접 처리하지만, 다음 명령은 아직 omo-tsp 화면에서 실행되지 않습니다.
+omo 5.1.101의 rpc 모드는 TUI 내장 명령 26개를 모두 `interactive_only`로 거절합니다(실제 rpc로 하나씩 보내
+확인). omo-tsp가 직접 처리하는 것은 `/model`, `/sessions`, `/resume`, `/new`, `/exit`, `/quit`뿐이고, 나머지는
+입력하면 "Sending the prompt failed"만 표시됩니다.
 
-- [ ] `/compact` → rpc `compact`
-- [ ] `/name <이름>` → rpc `set_session_name`
-- [ ] `/fork`, `/tree` → rpc `fork` / `get_fork_messages`
+rpc에 대응 명령이 있어 omo-tsp에서 구현할 수 있는 것:
 
-### 3. 선택적 후속 개선
+| 명령 | 하는 일 | rpc 대응 |
+| --- | --- | --- |
+| `/compact [지시]` | context 수동 compaction | `compact` |
+| `/rename`, `/name <이름>` | 세션 이름 변경 | `set_session_name` |
+| `/thinking [단계]` | thinking 단계 변경 | `set_thinking_level` (지금은 Ctrl+L picker로만 가능) |
+| `/session` | 세션 파일·ID·메시지·토큰·비용 표시 | `get_state` + `get_session_stats` |
+| `/tree` | 세션 트리에서 원하는 지점으로 이동 | `get_tree` + `navigate_tree` |
+| `/fork` | 이전 질문에서 새 세션 만들기 | `get_fork_messages` + `fork` |
+| `/clone` | 현재 branch를 새 세션으로 복제 | `clone` |
+| `/copy` | 마지막 답변 복사 | `get_last_assistant_text` |
+| `/export [파일]` | 세션을 HTML로 내보내기 | `export_html` |
+| `/trust` | 프로젝트 신뢰 결정 저장 | `get_project_trust` + `set_project_trust` |
+| `/hotkeys` | 단축키 목록 | omo-tsp 자체 표시 |
+
+rpc에 대응 명령이 없어 원래 omo TUI에서 써야 하는 것(omo-tsp에서는 안내 notice만 띄우는 방향):
+
+- [ ] `/login`, `/logout`, `/settings`, `/scoped-models`, `/reload`, `/changelog`, `/import`, `/share`, `/keybindings`
+- [ ] `/help`는 실행되지만 omo가 "Interactive /help is available in TUI mode" notice만 보냅니다.
+
+### 3. 입력창 기능
+
+omo TUI 입력창에는 있지만 omo-tsp composer에는 없는 기능입니다.
+
+- [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
+- [ ] Tab으로 경로 자동완성
+- [ ] `!명령` / `!!명령` 셸 실행(rpc `bash`로 처리해야 함; 지금은 일반 prompt로 모델에 그대로 전달됨)
+- [ ] Alt+Enter follow-up 큐: omo-tsp는 Alt+Enter를 줄바꿈으로 쓰고, 작업 중 Enter는 steer로만 보냄
+- [ ] 대기 중인 steer·follow-up 메시지 표시(`queue_update`), Alt+Up으로 되돌리기, 중단 시 입력창으로 복원
+- [ ] Shift+Tab thinking 단계 순환, Ctrl+P 모델 순환
+- [ ] Ctrl+G 외부 편집기로 입력
+- [ ] 빈 입력창에서 `?` 단축키 overlay
+
+### 4. 환경·연동
+
+- [ ] `~/.zshrc`의 `omo` 함수는 `--resume`을 원래 omo TUI로 보냄. omo-tsp에 `/resume`이 생겼으므로
+  `omo --resume`도 omo-tsp에서 세션 picker를 여는 방향 검토
+- [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
+- [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시
+
+### 5. 선택적 후속 개선
 
 현재 Phase 1~4 범위 밖이지만 필요하면 다음을 검토할 수 있습니다.
 

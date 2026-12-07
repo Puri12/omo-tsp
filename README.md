@@ -94,6 +94,9 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Subagent cost updates | Supported | Subagent cost appears in the composer usage footer | None known |
 | Images and pasted attachments | Supported | Attachment pills, thumbnails and zoomable images | SVG text depends on Tern's SVG renderer |
 | Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
+| Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
+| Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
+| Composer extras | Not supported | Plain text, paste and `/` commands only | `@` file search, Tab path completion, `!command`, Alt+Enter follow-up queue, queued-message list |
 
 ## Progress
 
@@ -104,7 +107,10 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: live omo surface, Read output, widgets, editor updates and subagent cost
 - Complete: compaction, retry and fallback notices
 - Complete: RPC fixtures and compatibility snapshots
+- Complete: `/sessions`, `/resume` and `/new`
 - Remaining: preserve unknown extension UI metadata
+- Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
+- Remaining: composer extras (`@` file search, `!command`, follow-up queue) and Tern/shell integration items
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp

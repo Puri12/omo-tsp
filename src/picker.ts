@@ -47,8 +47,10 @@ export interface ChoicePicker {
    selected?: string;
 }
 
+/** A list omo-tsp opens for one of omo's TUI commands; `purpose` says what choosing a row does. */
 export interface SessionPicker {
    kind: 'session';
+   purpose: ListPurpose;
    items: PickItem[];
    query: string;
    cursor: number;
@@ -56,12 +58,40 @@ export interface SessionPicker {
    current?: string;
 }
 
+export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust';
+
+const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; action: string; empty: string }>> = {
+   session: { title: 'Sessions', noun: 'sessions', action: 'Open', empty: 'No saved sessions in this folder' },
+   fork: { title: 'Fork from a prompt', noun: 'prompts', action: 'Fork', empty: 'No prompt to fork from yet' },
+   tree: { title: 'Session tree', noun: 'entries', action: 'Go here', empty: 'The session is empty' },
+   trust: { title: 'Project trust', noun: 'choices', action: 'Save', empty: 'Nothing to decide' },
+};
+
 export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
 
-/** omo's TUI builtins that its rpc mode refuses as `interactive_only`; omo-tsp runs them itself. */
-const LOCAL_COMMANDS: readonly PickItem[] = [
+/**
+ * omo's TUI builtins that its rpc mode refuses as `interactive_only`; omo-tsp runs them itself through rpc
+ * (`/exit` and `/quit` end omo-tsp). `/name` is an alias of `/rename`, `/resume` of `/sessions`, `/help` of `/hotkeys`.
+ */
+export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'sessions', label: '/sessions', detail: 'Open a saved session from this folder' },
    { id: 'new', label: '/new', detail: 'Start a new session' },
+   { id: 'compact', label: '/compact', detail: 'Compact the context now, optionally with instructions' },
+   { id: 'rename', label: '/rename', detail: 'Rename this session' },
+   { id: 'thinking', label: '/thinking', detail: 'Set the thinking level' },
+   { id: 'copy', label: '/copy', detail: 'Copy the last answer' },
+   { id: 'session', label: '/session', detail: 'Show the session file, id, messages, tokens and cost' },
+   { id: 'fork', label: '/fork', detail: 'Start a new session from an earlier prompt' },
+   { id: 'tree', label: '/tree', detail: 'Jump to any point of this session' },
+   { id: 'clone', label: '/clone', detail: 'Copy this branch into a new session' },
+   { id: 'export', label: '/export', detail: 'Export this session to HTML' },
+   { id: 'trust', label: '/trust', detail: 'Save the project trust decision' },
+   { id: 'hotkeys', label: '/hotkeys', detail: 'Show the keyboard shortcuts' },
+];
+
+/** omo's TUI commands with no rpc equivalent: omo-tsp says where to run them instead of failing the prompt. */
+export const TUI_ONLY_COMMANDS: readonly string[] = [
+   'login', 'logout', 'settings', 'scoped-models', 'reload', 'changelog', 'import', 'share', 'keybindings',
 ];
 
 /**
@@ -102,7 +132,8 @@ export type PickerOutcome =
    | { type: 'thinking'; level: string }
    | { type: 'command'; name: string }
    | { type: 'run'; text: string }
-   | { type: 'session'; path: string };
+   | { type: 'session'; path: string }
+   | { type: 'list'; purpose: Exclude<ListPurpose, 'session'>; id: string };
 
 export const PICKER_ID = 'layer.picker';
 const CHOOSE_ACTION = 'choose';
@@ -188,7 +219,11 @@ export function sessionPicker(sessions: readonly SessionSummary[], current: stri
       label: (session.name ?? session.firstPrompt?.split('\n')[0] ?? 'New session').slice(0, 120),
       detail: localTime(session.at),
    }));
-   return { kind: 'session', items, query: '', cursor: 0, selected: current ?? items[0]?.id, current };
+   return listPicker('session', items, current ?? items[0]?.id, current);
+}
+
+export function listPicker(purpose: ListPurpose, items: PickItem[], selected?: string, current?: string): SessionPicker {
+   return { kind: 'session', purpose, items, query: '', cursor: 0, selected: selected ?? items[0]?.id, current };
 }
 
 /** The command picker follows the cursor: it shows while the word ending at the cursor is a `/word`. */
@@ -236,7 +271,8 @@ function chosen(picker: Exclude<Picker, CommandPicker>): PickerOutcome {
       case 'choice':
          return chosenChoice(picker);
       case 'session':
-         return picker.selected ? { type: 'session', path: picker.selected } : { type: 'none' };
+         if (!picker.selected) return { type: 'none' };
+         return picker.purpose === 'session' ? { type: 'session', path: picker.selected } : { type: 'list', purpose: picker.purpose, id: picker.selected };
    }
 }
 
@@ -309,22 +345,24 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
          preview: 'none',
          empty: 'No matching commands',
       });
-   if (picker.kind === 'session')
+   if (picker.kind === 'session') {
+      const look = LIST_LOOK[picker.purpose];
       return node('picker', {
          ...common,
-         title: 'Sessions',
-         noun: 'sessions',
+         title: look.title,
+         noun: look.noun,
          anchor: 'composer',
          query: picker.query,
          cursor: picker.cursor,
          preview: 'none',
-         empty: 'No saved sessions in this folder',
+         empty: look.empty,
          ...(picker.current ? { current: [picker.current] } : {}),
          actions: [
             { id: 'close', label: 'Close', keys: ['escape'] },
-            { id: CHOOSE_ACTION, label: 'Open', keys: ['enter'], primary: true },
+            { id: CHOOSE_ACTION, label: look.action, keys: ['enter'], primary: true },
          ],
       });
+   }
    if (picker.kind === 'choice')
       return node('picker', {
          ...common,

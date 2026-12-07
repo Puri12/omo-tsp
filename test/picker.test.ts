@@ -51,7 +51,7 @@ describe('command picker', () => {
 
    test('filters by the typed word, names skills as skill commands, and completes the selection', () => {
       const picker = commandPicker(commands, lead('g'));
-      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git']);
+      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git', '/thinking', '/session']);
       expect(pickerKey(picker, key('down'))).toEqual({ type: 'none' });
       expect(pickerKey(picker, key('tab'))).toEqual({ type: 'command', name: 'skill:git' });
       expect(pickerKey(picker, key('a', { text: 'a' }))).toBe('unhandled');
@@ -88,8 +88,8 @@ describe('session picker', () => {
       expect(pickerEvent(picker, { ev: 'activate', item: '/s/b.jsonl' })).toEqual({ type: 'session', path: '/s/b.jsonl' });
    });
 
-   test('the command picker offers the sessions commands omo-tsp runs itself', () => {
-      expect(shown(commandPicker(commands, lead('session'))).map(item => item.label)).toEqual(['/sessions', '/new']);
+   test('the command picker offers the omo TUI commands omo-tsp runs itself', () => {
+      expect(shown(commandPicker(commands, lead('sess'))).map(item => item.label)).toEqual(['/sessions', '/session', '/new', '/rename', '/fork', '/tree', '/clone', '/export']);
    });
 });
 

@@ -124,10 +124,12 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    | 10 | `/trust` | 프로젝트 신뢰 결정 저장 | `get_project_trust` + `set_project_trust` |
    | 11 | `/hotkeys` | 단축키 목록 | omo-tsp 자체 표시 |
 
-   - [ ] 위 표의 명령을 순서대로 구현
-   - [ ] rpc 대응이 없는 `/login`, `/logout`, `/settings`, `/scoped-models`, `/reload`, `/changelog`, `/import`,
+   - [x] 위 표의 명령을 순서대로 구현. `/fork`·`/tree`·`/trust`는 Tern 목록 picker로 고르고, `/fork`와 `/tree`는
+     고른 질문을 입력창에 되돌려 줍니다. `/copy`는 OSC 52로 클립보드에 씁니다(Tern 설정 "Programs copy to the
+     clipboard" 필요). 실제 omo QA: rename·session·copy(wl-paste 확인)·export·thinking·fork·tree·clone·trust·compact
+   - [x] rpc 대응이 없는 `/login`, `/logout`, `/settings`, `/scoped-models`, `/reload`, `/changelog`, `/import`,
      `/share`, `/keybindings`는 "원래 omo에서 실행" 안내 notice 띄우기
-   - [ ] `/help`는 실행되지만 omo가 "Interactive /help is available in TUI mode" notice만 보냄. omo-tsp 자체 도움말로 대체
+   - [x] `/help`는 omo-tsp 단축키·명령 도움말(`/hotkeys`)로 대체
 2. **pi 플러그인 화면 전체 지원**
    - 지금은 `/eni`와 `/eni-style`만 `src/picker.ts`의 `COMMAND_CHOICES`에 선택지를 직접 적어 두고, 고르면
      `/명령 <선택>`을 보내는 우회 방식. 새 플러그인이나 pi-eni가 선택지를 바꾸면 따라가지 못함

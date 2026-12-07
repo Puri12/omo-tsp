@@ -93,7 +93,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
-| 그 밖의 omo TUI 명령 | 미지원 | omo rpc 모드가 `interactive_only`로 거절해 전송 실패 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` 등, [ROADMAP.md](ROADMAP.md) 참고 |
+| 그 밖의 omo TUI 명령 | 지원 | omo rpc 모드가 `interactive_only`로 거절하므로 omo-tsp가 대응 rpc로 실행 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` 등 터미널 전용 화면은 실행할 곳을 안내 |
 | 셸 명령 | 지원 | `!명령`은 omo 셸에서 실행하고 출력은 다음 prompt에 모델에게 전달. `!!명령`은 출력을 모델에게 보내지 않음. Esc로 중단 | 알려진 문제 없음 |
 | `/` 명령과 skill | 지원 | 입력 맨 앞의 `/`는 명령 목록, 문장 중간의 `/`는 skill 목록을 열고 `$skill:이름`으로 넣음(omo가 skill로 펼침) | 알려진 문제 없음 |
 | 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령, `!명령` 지원 | `@` 파일 검색, Tab 경로 완성 |
@@ -111,7 +111,7 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: RPC fixture와 compatibility snapshot
 - 완료: `/sessions`, `/resume`, `/new`
 - 잔여: 알 수 없는 extension UI metadata 보존
-- 잔여: 나머지 omo TUI 명령(rpc 대응 명령이 있는 것부터)
+- 완료: 나머지 omo TUI 명령(대응 rpc로 실행)
 - 완료: steer·follow-up 대기열과 대기 메시지 목록
 - 완료: 질문 창에 대신 답하지 않음
 - 완료: `!명령`, `!!명령`
@@ -147,6 +147,9 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | Ctrl+L | model picker 열기 |
 | `/sessions`, `/resume` | 이 폴더에 저장된 세션 목록(최신순)을 열고 Enter로 선택한 세션 열기 |
 | `/new` | 새 세션 시작 |
+| `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo 세션 명령을 rpc로 실행, `/copy`는 OSC 52로 복사 |
+| `/fork`, `/tree`, `/clone`, `/trust` | 이전 질문·세션 트리 지점·신뢰 선택지를 골라 실행, `/fork`와 `/tree`는 고른 질문을 입력창에 복원 |
+| `/hotkeys`, `/help` | 단축키 목록 표시 |
 | Ctrl+C | 실행 중이면 중단, 아니면 draft 삭제, 다시 누르면 종료 |
 | 빈 입력창에서 Ctrl+D, `/exit` | 종료 |
 

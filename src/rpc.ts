@@ -134,6 +134,50 @@ export class OmoRpc {
       return this.#request({ type: 'switch_session', sessionPath });
    }
 
+   compact(customInstructions?: string): Promise<unknown> {
+      return this.#request({ type: 'compact', ...(customInstructions ? { customInstructions } : {}) });
+   }
+
+   setSessionName(name: string): Promise<unknown> {
+      return this.#request({ type: 'set_session_name', name });
+   }
+
+   getLastAssistantText(): Promise<unknown> {
+      return this.#request({ type: 'get_last_assistant_text' });
+   }
+
+   exportHtml(outputPath?: string): Promise<unknown> {
+      return this.#request({ type: 'export_html', ...(outputPath ? { outputPath } : {}) });
+   }
+
+   getForkMessages(): Promise<unknown> {
+      return this.#request({ type: 'get_fork_messages' });
+   }
+
+   fork(entryId: string): Promise<unknown> {
+      return this.#request({ type: 'fork', entryId });
+   }
+
+   clone(): Promise<unknown> {
+      return this.#request({ type: 'clone' });
+   }
+
+   getTree(): Promise<unknown> {
+      return this.#request({ type: 'get_tree' });
+   }
+
+   navigateTree(entryId: string): Promise<unknown> {
+      return this.#request({ type: 'navigate_tree', entryId });
+   }
+
+   getProjectTrust(): Promise<unknown> {
+      return this.#request({ type: 'get_project_trust' });
+   }
+
+   setProjectTrust(choice: string): Promise<unknown> {
+      return this.#request({ type: 'set_project_trust', choice });
+   }
+
    newSession(): Promise<unknown> {
       return this.#request({ type: 'new_session' });
    }

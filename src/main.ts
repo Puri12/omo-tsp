@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFile, spawn } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { connect, type Key, type TspEvent } from '@stencil-hq/tern';
 import pkg from '../package.json' with { type: 'json' };
 import { editDraft, type Editable } from './draft.ts';
@@ -16,11 +16,14 @@ import {
    type Picker,
    type PickerOutcome,
    choicePicker,
+   listPicker,
    sessionPicker,
+   TUI_ONLY_COMMANDS,
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions } from './sessions.ts';
+import { HOTKEYS, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
    applyEvent,
@@ -375,8 +378,102 @@ if (!session) {
             picker = undefined;
             if (outcome.path !== sessionFile) replaceSession(omo => omo.switchSession(outcome.path)).catch(report('Opening the session'));
             return;
+         case 'list':
+            picker = undefined;
+            chooseListRow(outcome.purpose, outcome.id).catch(report(`Running /${outcome.purpose}`));
+            return;
          case 'none':
             return;
+      }
+   };
+
+   const putInComposer = (text: string): void => {
+      remember(COMPOSER_ID, draft);
+      draft.text = text;
+      draft.cursor = text.length;
+   };
+
+   const chooseListRow = async (purpose: 'fork' | 'tree' | 'trust', id: string): Promise<void> => {
+      if (!rpc) return;
+      if (purpose === 'fork') {
+         let text = '';
+         await replaceSession(async omo => {
+            const result = (await omo.fork(id)) as { text?: string; cancelled?: boolean } | null;
+            if (!result?.cancelled) text = result?.text ?? '';
+            return result;
+         });
+         if (text) putInComposer(text);
+         notice(transcript, 'Forked into a new session; the prompt you forked from is in the composer.');
+      } else if (purpose === 'tree') {
+         const result = (await rpc.navigateTree(id)) as { outcome?: string; editorText?: string } | null;
+         if (result?.outcome === 'cancelled') notice(transcript, 'An extension kept the session where it was.', 'warning');
+         else {
+            await loadSession(rpc, true);
+            if (result?.editorText) putInComposer(result.editorText);
+         }
+      } else {
+         const result = await rpc.setProjectTrust(id);
+         notice(transcript, trustItems(result).summary);
+      }
+      schedule();
+   };
+
+   /** omo's TUI builtins that its rpc mode refuses; each runs here through its rpc equivalent. */
+   const runLocal = async (command: LocalCommand): Promise<void> => {
+      if (!rpc) return;
+      const omo = rpc;
+      switch (command.name) {
+         case 'compact':
+            // omo reports the outcome itself through compaction_start/compaction_end notices, failures included.
+            await omo.compact(command.arg || undefined).catch(() => undefined);
+            return;
+         case 'rename':
+            if (!command.arg) return void notice(transcript, 'Give the new name: /rename <name>', 'warning');
+            await omo.setSessionName(command.arg);
+            transcript.title = command.arg;
+            return void notice(transcript, `Renamed the session to "${command.arg}".`);
+         case 'thinking':
+            if (!command.arg) return void (await openModelPicker());
+            await omo.setThinkingLevel(command.arg);
+            transcript.thinking = command.arg;
+            return void notice(transcript, `Thinking level: ${command.arg}`);
+         case 'copy': {
+            const text = ((await omo.getLastAssistantText()) as { text?: string | null } | null)?.text;
+            if (!text) return void notice(transcript, 'There is no answer to copy yet.', 'warning');
+            process.stdout.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`);
+            return void notice(transcript, `Copied the last answer (${text.length} characters). If nothing was copied, allow "Programs copy to the clipboard" in Tern's settings.`);
+         }
+         case 'session': {
+            const stats = await omo.getSessionStats();
+            applySessionStats(transcript, stats);
+            return void notice(transcript, sessionSummary(stats, transcript.title));
+         }
+         case 'fork': {
+            picker = listPicker('fork', forkItems(await omo.getForkMessages()));
+            return;
+         }
+         case 'tree': {
+            const tree = treeItems(await omo.getTree());
+            picker = listPicker('tree', tree.items, tree.leaf, tree.leaf);
+            return;
+         }
+         case 'clone':
+            return replaceSession(o => o.clone());
+         case 'export': {
+            const result = (await omo.exportHtml(command.arg || undefined)) as { path?: string } | null;
+            return void notice(transcript, `Exported the session to ${result?.path ? resolve(process.cwd(), result.path) : 'HTML'}.`);
+         }
+         case 'trust': {
+            const trust = trustItems(await omo.getProjectTrust());
+            if (trust.locked) return void notice(transcript, `${trust.summary}\nThe trust decision was fixed when omo started, so it cannot be changed here.`, 'warning');
+            notice(transcript, trust.summary);
+            picker = listPicker('trust', trust.items, trust.current, trust.current);
+            return;
+         }
+         case 'hotkeys':
+            return void notice(transcript, HOTKEYS);
+         case 'tui-only':
+            return void notice(transcript, `/${command.command} works only in omo's own terminal screen. Run \`command omo\` in a terminal for it.`, 'warning');
       }
    };
 
@@ -418,6 +515,13 @@ if (!session) {
       }
       if (trimmed === '/new') {
          replaceSession(omo => omo.newSession()).catch(report('Starting a new session'));
+         return true;
+      }
+      const local = parseLocal(trimmed, TUI_ONLY_COMMANDS);
+      if (local) {
+         runLocal(local)
+            .catch(report(`Running /${local.name === 'tui-only' ? local.command : local.name}`))
+            .finally(schedule);
          return true;
       }
       const choices = choicePicker(trimmed);

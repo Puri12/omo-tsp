@@ -96,7 +96,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
-| Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
+| Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` and the other terminal-only screens show where to run them |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
 | Composer extras | Not supported | Plain text, paste, `/` commands and `!command` | `@` file search, Tab path completion |
@@ -114,7 +114,7 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: RPC fixtures and compatibility snapshots
 - Complete: `/sessions`, `/resume` and `/new`
 - Remaining: preserve unknown extension UI metadata
-- Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
+- Complete: the other omo TUI commands, run through their rpc equivalents
 - Complete: steer and follow-up queue with the queued-message list
 - Complete: no dialog is answered on your behalf
 - Complete: `!command` and `!!command`
@@ -153,6 +153,9 @@ client. A plain message, `omo update`, `-p` and `--resume` remain with the origi
 | Ctrl+L | Model picker: type to search, Alt+←/→ for thinking, Enter to switch |
 | `/sessions`, `/resume` | Session picker: the saved sessions of this folder, newest first; Enter opens one |
 | `/new` | Start a new session |
+| `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo's session commands, run through rpc; `/copy` copies through OSC 52 |
+| `/fork`, `/tree`, `/clone`, `/trust` | Pick an earlier prompt, a point in the session tree, or a trust choice; `/fork` and `/tree` put the chosen prompt back in the composer |
+| `/hotkeys`, `/help` | Show the keyboard shortcuts |
 | Ctrl+C | Interrupt, else clear the draft, else quit |
 | Ctrl+D (empty draft), `/exit` | Quit |
 

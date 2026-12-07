@@ -76,6 +76,8 @@ export type Block =
         agents?: AgentRun[];
         /** For `task_output`, `task_send` and `task_cancel`: the summary of the subagent the call is about. */
         aboutAgent?: string;
+        /** Images the result carried, such as a Read of a PNG. */
+        images?: MessageImage[];
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
      }
@@ -385,6 +387,8 @@ function finishTool(t: Transcript, tool: ToolBlock, isError: boolean, content: u
    tool.status = isError ? 'error' : 'done';
    tool.output = clip(contentText(content));
    tool.details = details;
+   const images = contentImages(content);
+   if (images.length) tool.images = images;
    if (TASK_OPS.has(tool.name)) {
       tool.aboutAgent = findRun(t, taskRef(tool.args))?.summary;
       applyTaskOp(t, tool, isError, record(details));

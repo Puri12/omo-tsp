@@ -44,3 +44,22 @@ test('queued messages show above the composer with their mode and a remove actio
    transcript.queue = [];
    expect(JSON.stringify(new Tree('dock', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob' }).dock))).not.toContain('"chatPart":"queue"');
 });
+
+test('a Write of an SVG and a Read that returned an image show the picture in their card', () => {
+   const transcript = emptyTranscript();
+   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text x="1" y="9">A</text></svg>';
+   transcript.blocks.push(
+      { kind: 'tool', id: 'w1', name: 'write', args: { path: 'docs/a.svg', content: svg }, status: 'done', output: 'Wrote', details: undefined },
+      { kind: 'tool', id: 'w2', name: 'write', args: { path: 'docs/a.md', content: '# A' }, status: 'done', output: 'Wrote', details: undefined },
+      { kind: 'tool', id: 'r1', name: 'read', args: { path: 'logo.png' }, status: 'done', output: '', details: undefined, images: [{ data: 'iVBO', mimeType: 'image/png' }] }
+   );
+   const seen: string[] = [];
+   const blobOf = (image: { data: string; mimeType: string }): string => {
+      seen.push(`${image.mimeType}:${image.mimeType === 'image/svg+xml' ? Buffer.from(image.data, 'base64').toString() : image.data}`);
+      return `blob${seen.length}`;
+   };
+   const main = JSON.stringify(new Tree('main', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf }).main));
+   expect(seen).toEqual([`image/svg+xml:${svg}`, 'image/png:iVBO']);
+   expect(main).toContain('"blob":"blob1"');
+   expect(main).toContain('"blob":"blob2"');
+});

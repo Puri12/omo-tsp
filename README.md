@@ -33,7 +33,7 @@ primitives instead of being flattened into text.
 | your prompts and the assistant's replies | prompt bubbles (`message`) and `reply` blocks, Markdown streamed live |
 | thinking | `thought` sections with their duration |
 | tool calls (`bash`, `read`, `grep`, `eval`, `todo`, …) | `tool` cards with status, timer, target and output (`eval` shows its code) |
-| `edit` / `write` | a word-level `diff` with a `+N −M` stat / the written file as code |
+| `edit` / `write` | a word-level `diff` with a `+N −M` stat / the written file as code, an SVG drawn above it |
 | `task` subagents | `agent` rows, one per child of a `tasks: [...]` batch: running with a live timer and, for foreground tasks, what the child is doing (`turn 2 (3 tools)`), then done with model, tool calls, tokens, duration and the final reply |
 | the todo list (`senpi.todo-state`) | a `checklist` pill above the composer, and the list inside each `todo` card |
 | `setStatus` (mode, model, memory, …) and the model | the composer's status bar; the model chip opens the model picker |
@@ -63,7 +63,7 @@ transcript and file/tool cards:
 | Tool output and logs | Full | Expandable ANSI or code output inside tool cards |
 | Edit diffs | Full | Word-level diff with added/removed counts |
 | Written files | Full | File-path code card with expandable content |
-| SVG files by relative path | Supported | Inline image preview; SVG text depends on Tern's SVG renderer |
+| SVG files by relative path | Supported | Inline image preview, a written SVG in its Write card (text included); Tern's own file preview drops SVG `<text>` |
 | PNG, JPEG and WebP images | Full | Inline image with zoom action |
 | Pasted images | Full | Composer attachment pill, then thumbnail in the prompt |
 
@@ -92,7 +92,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Extension widgets (`setWidget`) | Supported | String widgets, placement and action buttons | Component factory widgets are not sent in RPC |
 | Editor updates (`set_editor_text`) | Supported | omo-driven composer/editor text updates | None known |
 | Subagent cost updates | Supported | Subagent cost appears in the composer usage footer | None known |
-| Images and pasted attachments | Supported | Attachment pills, thumbnails and zoomable images | SVG text depends on Tern's SVG renderer |
+| Images and pasted attachments | Supported | Attachment pills, thumbnails, zoomable images, and images a tool returns (a Read of a PNG) in its card | Tern's own file preview drops SVG `<text>`; omo-tsp's cards draw it |
 | Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |

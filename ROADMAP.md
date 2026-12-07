@@ -179,8 +179,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      닫히면 파일 내용을 입력창에 넣습니다. 실제 QA: nvim에서 고친 내용이 입력창에 반영, 임시 파일 삭제 확인
    - [x] 빈 입력창에서 `?` 단축키 overlay(`/hotkeys`, `/help`도 같은 목록)
 4. **그림 표시**
-   - [ ] SVG 안의 `<text>` 글자가 Tern 이미지 미리보기에서 빠짐(Tern SVG renderer 쪽 문제로 보임, omp에서도 같은지 확인 필요)
-   - [ ] `.svg`·`.png`를 만드는 Write 카드에 코드 대신 이미지 미리보기 표시
+   - [x] SVG 안의 `<text>` 글자 누락 확인: Tern의 파일 블록 미리보기(`tern open`, 사이드바에서 파일 열기)에서만
+     빠집니다. omo-tsp가 보내는 TSP `image` 노드(SVG blob을 실제 SVG 요소로 마운트)는 글자를 그립니다. 같은
+     `docs/hello.svg`를 나란히 띄워 비교했고, Tern 파일 미리보기 renderer 쪽 문제라 omo-tsp에서 고칠 수 없습니다
+   - [x] Write 카드에 이미지 미리보기: `.svg`를 쓰면 그림을 코드 위에 보여 줍니다. Write는 텍스트만 쓰므로 PNG는
+     이미지를 돌려주는 도구 결과(Read로 PNG를 열 때 등)의 이미지를 그 카드에 표시합니다. 실제 omo QA 통과
 5. **선택적 개선**
    - [ ] 실제 context가 충분한 세션에서 compaction end-to-end QA
    - [ ] fallback chain의 전체 실패 목록을 접을 수 있는 상세 block으로 표시

@@ -269,16 +269,33 @@ function agentNode(block: Tool, agent: AgentRun, key: string, now: number): Node
    );
 }
 
-function toolNode(block: Tool, now: number, cwd: string): Node {
+/** Tern mounts an SVG blob up to this size as real SVG elements. */
+const MAX_SVG_BYTES = 256 * 1024;
+
+/** The pictures a tool card shows: images its result carried (a Read of a PNG), or the SVG a Write wrote. */
+function toolPictures(block: Tool): MessageImage[] {
+   const content = str(block.args.content);
+   const path = str(block.args.path) ?? str(block.args.file_path) ?? '';
+   const svg =
+      block.name === 'write' && block.status === 'done' && content && /\.svg$/i.test(path) && Buffer.byteLength(content) <= MAX_SVG_BYTES
+         ? [{ data: Buffer.from(content).toString('base64'), mimeType: 'image/svg+xml' }]
+         : [];
+   return [...svg, ...(block.images ?? [])];
+}
+
+function toolNode(block: Tool, now: number, cwd: string, blobOf: ViewState['blobOf']): Node {
    const [only, ...more] = block.agents ?? [];
    if (only && !more.length) return agentNode(block, only, block.id, now);
    if (only) return node('col', { key: block.id, gap: 'xs' }, [only, ...more].map(run => agentNode(block, run, run.taskId, now)));
    const live = block.status === 'running' || block.status === 'pending';
    const look = toolLook(block, now, cwd);
+   const pictures = toolPictures(block).map((image, i) =>
+      node('image', { key: `img${i}`, role: 'omp.tool.image', blob: blobOf(image), alt: `image ${i + 1}`, max: { w: '480px', h: '320px' }, actions: { click: 'zoom' } })
+   );
    const body =
       block.status === 'error' && block.output && !['bash', 'eval'].includes(block.name)
          ? [node('text', { key: 'err', role: 'omp.tool.error', spans: [{ t: block.output, s: 'error' }], wrap: 'word' })]
-         : look.body;
+         : [...pictures, ...look.body];
    const collapsible = body.length > 0;
    return node(
       'tool',
@@ -375,7 +392,7 @@ function blockNode(block: Block, state: ViewState): Node {
       case 'reply':
          return replyNode(block, now);
       case 'tool':
-         return toolNode(block, now, cwd);
+         return toolNode(block, now, cwd, state.blobOf);
       case 'notice':
          return node('row', { key: block.id, role: `omp.notice.${block.tone}`, tone: block.tone, chatPart: 'notice', gap: 'sm', align: 'start' }, [
             node('icon', { key: 'icon', name: block.tone, ...(block.tone === 'info' ? {} : { tone: block.tone }) }),

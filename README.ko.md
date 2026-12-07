@@ -33,7 +33,7 @@ Roadmap: [ROADMAP.md](ROADMAP.md)
 | prompt와 assistant 답변 | prompt bubble과 `reply` block, 실시간 Markdown |
 | thinking | 소요 시간이 있는 접을 수 있는 `thought` section |
 | 도구 호출 (`bash`, `read`, `grep`, `eval`, `todo` 등) | 상태·timer·target·output이 있는 tool card |
-| `edit` / `write` | 단어 단위 `diff`, `+N −M` 통계와 파일 코드 |
+| `edit` / `write` | 단어 단위 `diff`, `+N −M` 통계와 파일 코드, SVG는 그림도 함께 |
 | `task` subagent | `tasks: [...]` batch는 child마다 agent row. 실행 중 timer와 foreground 진행 상황(`turn 2 (3 tools)`), 완료 후 모델·도구·토큰·시간·최종 답변 |
 | todo list (`senpi.todo-state`) | composer 위 checklist와 todo card |
 | `setStatus`와 모델 | composer status bar와 모델 picker |
@@ -62,7 +62,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 도구 output과 log | 전체 지원 | tool card 내부의 ANSI·code output |
 | edit diff | 전체 지원 | 단어 단위 diff와 추가·삭제 수 |
 | 작성한 파일 | 전체 지원 | 파일 경로와 펼칠 수 있는 code card |
-| 상대 경로 SVG | 지원 | 인라인 이미지 미리보기; SVG 텍스트는 Tern renderer에 의존 |
+| 상대 경로 SVG | 지원 | 인라인 이미지 미리보기, Write 카드에 쓴 SVG 그림 표시(글자 포함). Tern 자체 파일 미리보기는 SVG `<text>`를 빠뜨림 |
 | PNG·JPEG·WebP | 전체 지원 | 확대 가능한 인라인 이미지 |
 | 붙여넣은 이미지 | 전체 지원 | composer attachment pill과 prompt thumbnail |
 
@@ -89,7 +89,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Extension widget (`setWidget`) | 지원 | 문자열 widget, 배치와 action button 표시 | component factory widget은 RPC에서 전달되지 않음 |
 | Editor update (`set_editor_text`) | 지원 | omo가 composer/editor 텍스트를 변경 | 알려진 문제 없음 |
 | Subagent cost | 지원 | composer usage footer에 subagent 비용 표시 | 알려진 문제 없음 |
-| 이미지와 attachment | 지원 | pill, thumbnail, zoomable image 표시 | SVG 텍스트는 Tern SVG renderer에 의존 |
+| 이미지와 attachment | 지원 | pill, thumbnail, zoomable image, 도구가 돌려준 이미지(PNG Read 등)를 그 카드에 표시 | Tern 자체 파일 미리보기는 SVG `<text>`를 빠뜨림, omo-tsp 카드는 표시 |
 | Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |

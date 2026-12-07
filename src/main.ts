@@ -28,6 +28,7 @@ import {
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions, readTaskLog } from './sessions.ts';
+import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
@@ -93,6 +94,13 @@ if (!session) {
       process.exit(127);
    });
 } else {
+   // omo-tsp reports how to resume itself, so nothing it starts (omo, editors, splits) may report over it.
+   const resumeToken = process.env.OSC7577_TOKEN;
+   delete process.env.OSC7577_TOKEN;
+   let reportedSession: string | undefined;
+   const reportResume = (report: ResumeReport): void => {
+      if (resumeToken) process.stdout.write(resumeSequence(resumeToken, process.pid, Math.floor(Date.now() / 1000), report));
+   };
    // The published SDK (0.2.0) cannot send `chat: true`; Tern reads the `omp.session` role as a chat session.
    const surface = session.open({ id: 'omo', mode: 'inline', role: 'omp.session', title: 'omo' });
    let transcript = emptyTranscript();
@@ -211,6 +219,10 @@ if (!session) {
       transcript.working = state.isStreaming === true;
       transcript.queue = queuedInputs(state.ordered);
       sessionFile = state.sessionFile;
+      if (sessionFile && sessionFile !== reportedSession) {
+         reportedSession = sessionFile;
+         reportResume({ argv: [process.execPath, Bun.main, ...resumeArgs(omoArgs, sessionFile)], cwd: process.cwd() });
+      }
       loadMessages(transcript, await omo.getMessages());
       // Dialogs raised before this client attached (or carried across a session switch) still wait for an answer.
       if (Array.isArray(state.pendingDialogs))
@@ -868,7 +880,11 @@ if (!session) {
    };
 
    for await (const input of session) {
-      if (!(input.type === 'key' ? onKey(input.key) : onEvent(input.event))) break;
+      if (!(input.type === 'key' ? onKey(input.key) : onEvent(input.event))) {
+         // Only a quit the user asked for ends resuming; a closing terminal keeps the record for its restart.
+         if (reportedSession) reportResume('clear');
+         break;
+      }
       schedule();
    }
 

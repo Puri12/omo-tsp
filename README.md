@@ -34,7 +34,7 @@ primitives instead of being flattened into text.
 | thinking | `thought` sections with their duration |
 | tool calls (`bash`, `read`, `grep`, `eval`, `todo`, …) | `tool` cards with status, timer, target and output (`eval` shows its code) |
 | `edit` / `write` | a word-level `diff` with a `+N −M` stat / the written file as code |
-| `task` subagents | `agent` rows: running with a live timer, then done with model, tool calls, tokens, duration and the final reply |
+| `task` subagents | `agent` rows, one per child of a `tasks: [...]` batch: running with a live timer and, for foreground tasks, what the child is doing (`turn 2 (3 tools)`), then done with model, tool calls, tokens, duration and the final reply |
 | the todo list (`senpi.todo-state`) | a `checklist` pill above the composer, and the list inside each `todo` card |
 | `setStatus` (mode, model, memory, …) and the model | the composer's status bar; the model chip opens the model picker |
 | `select` / `confirm` / `input` dialogs | asked in the composer's seat: `questions` chips, Yes/No buttons, a field |
@@ -83,7 +83,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `read` output | Supported | File path and content appear in an expandable Read card | None known |
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
-| Background subagents | Supported | Running row, model, tools, tokens, duration and result | Live inner progress, `tasks: [...]` batches, foreground tasks and `task_send`/`task_output`/`task_cancel` views are on the [roadmap](ROADMAP.md) |
+| Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress for foreground runs, tools, tokens, duration and result | A background child's inner progress and `task_send`/`task_output`/`task_cancel` views are on the [roadmap](ROADMAP.md) |
 | Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer; a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | Advanced multi-field editor flows are simplified |
 | Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are shown as notices, not a dedicated graph |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |

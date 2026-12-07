@@ -139,9 +139,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서 원래
      omo TUI로 그 명령만 여는 fallback
 3. **여러 subagent·foreground subagent 확인**
-   - [ ] 백그라운드가 아닌(foreground) `task` 호출을 실제 omo로 확인하고 agent 행으로 표시
-   - [ ] 여러 subagent를 한 번에 띄우는 `tasks: [...]` 호출: agent 행은 응답에 `task_id`가 하나일 때만
-     만들어져서 일반 `Task` 카드 하나로만 보일 가능성이 큼. child마다 agent 행 만들기
+   - [x] 백그라운드가 아닌(foreground) `task` 호출을 실제 omo로 확인하고 agent 행으로 표시. 실행 중에는
+     `tool_execution_update`의 progress로 `turn 2 (3 tools)` 같은 진행 상황을 agent 행 둘째 줄에 보여 주고, 끝나면
+     도구 호출 수·토큰·걸린 시간과 최종 답을 표시
+   - [x] `tasks: [...]` batch는 child마다 agent 행을 만들고, 각 행에 자기 요약·모델·진행 상황·최종 답을 표시.
+     실제 omo QA: 2개 batch 실행 중 화면, 완료 화면, `--continue` 복원
 4. **입력 보조**
    - [ ] `@`로 프로젝트 파일 fuzzy 검색 후 참조 넣기
    - [ ] Tab으로 경로 자동완성

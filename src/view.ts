@@ -7,7 +7,7 @@
 import { node, type Node } from '@stencil-hq/tern';
 import { editDiffHunks, unifiedDiffHunks } from './diff.ts';
 import { pickerNode, type Picker } from './picker.ts';
-import { toolTodo, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
+import { toolTodo, type AgentRun, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
 
 export interface Draft {
    text: string;
@@ -228,15 +228,13 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
 
 const ICON_NAME: Record<string, string> = { web_search: 'web', websearch: 'web', webfetch: 'fetch', web_fetch: 'fetch' };
 
-function agentNode(block: Tool, now: number): Node {
-   const agent = block.agent;
-   if (!agent) throw new Error('agentNode needs an agent run');
+function agentNode(block: Tool, agent: AgentRun, key: string, now: number): Node {
    const running = agent.status === 'running';
-   const prompt = str(block.args.prompt);
+   const prompt = agent.prompt ?? str(block.args.prompt);
    return node(
       'agent',
       {
-         key: block.id,
+         key,
          role: 'omp.agent',
          name: agent.category ?? 'task',
          task: agent.summary,
@@ -248,6 +246,7 @@ function agentNode(block: Tool, now: number): Node {
             ...(running && block.at !== undefined ? { age: now - block.at } : {}),
             ...(agent.took !== undefined ? { took: agent.took } : {}),
          },
+         ...(running && agent.activity ? { tool: { name: 'task', intent: agent.activity } } : {}),
          collapsible: true,
          collapsed: true,
          ...(prompt ? { hovercard: node('md', { text: prompt }) } : {}),
@@ -257,7 +256,9 @@ function agentNode(block: Tool, now: number): Node {
 }
 
 function toolNode(block: Tool, now: number, cwd: string): Node {
-   if (block.agent) return agentNode(block, now);
+   const [only, ...more] = block.agents ?? [];
+   if (only && !more.length) return agentNode(block, only, block.id, now);
+   if (only) return node('col', { key: block.id, gap: 'xs' }, [only, ...more].map(run => agentNode(block, run, run.taskId, now)));
    const live = block.status === 'running' || block.status === 'pending';
    const look = toolLook(block, now, cwd);
    const body =

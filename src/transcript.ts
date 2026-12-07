@@ -13,6 +13,9 @@ export interface AgentRun {
    tokens?: number;
    took?: number;
    result?: string;
+   prompt?: string;
+   /** What a foreground subagent is doing now, from the task tool's progress (`turn 2 (3 tools)`). */
+   activity?: string;
 }
 
 export interface MessageImage {
@@ -69,7 +72,8 @@ export type Block =
         details?: unknown;
         at?: number;
         took?: number;
-        agent?: AgentRun;
+        /** The subagents a `task` call started: one, or one per child of a `tasks: [...]` batch. */
+        agents?: AgentRun[];
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
      }
@@ -278,22 +282,73 @@ function agentStatus(status: unknown): AgentRun['status'] {
    return 'running';
 }
 
-function finishTool(tool: Extract<Block, { kind: 'tool' }>, isError: boolean, content: unknown, details: unknown): void {
+type ToolBlock = Extract<Block, { kind: 'tool' }>;
+
+const PROGRESS_STATES = new Set(['running', 'completed', 'failed', 'cancelled']);
+
+/**
+ * One progress line minus its summary, category, state and rate:
+ * `alpha · category:quick(…) · turn 1 (1 tool) · running · 361000 tok/s` reads `turn 1 (1 tool)`.
+ */
+const activityOf = (line: string): string | undefined =>
+   line
+      .split(' · ')
+      .slice(2)
+      .filter(part => !PROGRESS_STATES.has(part) && !part.endsWith('tok/s'))
+      .join(' · ') || undefined;
+
+/** A batch result's answers by task id: `1. st_a (completed): ALPHA\n\n[task_id: st_a - …]`. */
+function batchAnswers(text: string): Map<string, string> {
+   const answers = new Map<string, string>();
+   for (const match of text.matchAll(/^\d+\. (\S+) \([^)]*\): ([\s\S]*?)\n\n\[task_id: \1\b[^\]]*\]/gm)) answers.set(match[1] ?? '', (match[2] ?? '').trim());
+   return answers;
+}
+
+/**
+ * Reads the subagents a `task` call reports into agent rows, keeping what earlier progress reported: the final
+ * result of a batch lists only ids and states, its updates carry the summaries and models.
+ */
+function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError: boolean): void {
+   const items = Array.isArray(details.items) ? details.items.map(record) : undefined;
+   const specs = Array.isArray(tool.args.tasks) ? tool.args.tasks.map(record) : [tool.args];
+   const reports = items ?? (str(details.task_id) ? [details] : []);
+   if (!reports.length) return;
+   const lines = (str(record(details.progress).activity) ?? '').split('\n');
+   tool.agents = reports.map((report, index) => {
+      const spec = specs[index] ?? {};
+      const taskId = str(report.task_id) ?? '';
+      const known = tool.agents?.find(run => run.taskId === taskId);
+      const stats = record(report.run_stats);
+      const status = isError ? 'failed' : agentStatus(report.status);
+      const run: AgentRun = {
+         ...known,
+         taskId,
+         summary: str(report.task_summary) ?? str(spec.task_summary) ?? known?.summary ?? 'Subagent',
+         status,
+         category: str(report.category) ?? str(spec.category) ?? known?.category,
+         model: str(record(report.resolved_model).display) ?? str(record(report.resolved_model).model_id) ?? known?.model,
+         prompt: str(spec.prompt) ?? known?.prompt,
+         activity: status === 'running' ? (activityOf(lines[index] ?? '') ?? known?.activity) : undefined,
+      };
+      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls)], ['tokens', num(stats.total_tokens)]] as const)
+         if (value !== undefined) run[key] = value;
+      return Object.fromEntries(Object.entries(run).filter(([, value]) => value !== undefined)) as unknown as AgentRun;
+   });
+}
+
+function finishTool(tool: ToolBlock, isError: boolean, content: unknown, details: unknown): void {
    tool.status = isError ? 'error' : 'done';
    tool.output = clip(contentText(content));
    tool.details = details;
-   const d = record(details);
-   if (tool.name !== 'task' || !str(d.task_id)) return;
-   tool.agent = {
-      taskId: str(d.task_id) ?? '',
-      summary: str(d.task_summary) ?? str(tool.args.task_summary) ?? 'Subagent',
-      status: isError ? 'failed' : agentStatus(d.status),
-      category: str(d.category) ?? str(tool.args.category),
-      model: str(record(d.resolved_model).display) ?? str(record(d.resolved_model).model_id),
-      took: num(d.duration_ms),
-      tools: num(record(d.run_stats).tool_calls),
-      tokens: num(record(d.run_stats).total_tokens),
-   };
+   if (tool.name !== 'task') return;
+   updateAgents(tool, record(details), isError);
+   const text = contentText(content);
+   const [only, ...more] = tool.agents ?? [];
+   // A foreground task answers in the tool result; a background one answers later, in its wake message.
+   if (only && !more.length && only.status !== 'running') only.result = text.replace(/\s*\[task_id: [^\]]*\]\s*$/, '').trim() || only.result;
+   if (!more.length) return;
+   const answers = batchAnswers(text);
+   for (const run of tool.agents ?? []) run.result = answers.get(run.taskId) ?? run.result;
 }
 
 const timestamp = (value: unknown): number | undefined => {
@@ -307,12 +362,12 @@ function applyTaskCompletions(t: Transcript, message: Record<string, unknown>): 
       if (record(producer).customType !== TASK_COMPLETION) continue;
       const completions = record(producer).details;
       for (const completion of Array.isArray(completions) ? completions.map(record) : []) {
-         const run = t.blocks.find(b => b.kind === 'tool' && b.agent?.taskId === completion.task_id);
-         if (run?.kind !== 'tool' || !run.agent) continue;
+         const run = t.blocks.flatMap(b => (b.kind === 'tool' && b.agents) || []).find(agent => agent.taskId === completion.task_id);
+         if (!run) continue;
          const stats = record(completion.run_stats);
-         Object.assign(run.agent, {
+         Object.assign(run, {
             status: agentStatus(completion.status),
-            model: str(record(completion.resolved_model).display) ?? run.agent.model,
+            model: str(record(completion.resolved_model).display) ?? run.model,
             tools: num(stats.tool_calls),
             tokens: num(stats.total_tokens) ?? num(completion.tokens),
             took: num(completion.duration_ms),
@@ -463,7 +518,9 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
       }
       case 'tool_execution_update': {
          const tool = findTool(t, str(event.toolCallId) ?? '');
-         if (tool) tool.output = clip(contentText(record(event.partialResult).content));
+         if (!tool) return;
+         tool.output = clip(contentText(record(event.partialResult).content));
+         if (tool.name === 'task') updateAgents(tool, record(record(event.partialResult).details), false);
          return;
       }
       case 'tool_execution_end': {

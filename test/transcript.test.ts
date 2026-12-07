@@ -229,7 +229,7 @@ describe('subagents', () => {
       ]);
       const run = t.blocks[0];
       if (run?.kind !== 'tool') throw new Error('expected the task tool');
-      expect(run.agent).toEqual({ taskId: 'st_1', summary: 'Run it', status: 'running', category: 'quick', model: 'Haiku' });
+      expect(run.agents).toEqual([{ taskId: 'st_1', summary: 'Run it', status: 'running', category: 'quick', model: 'Haiku', prompt: 'run it' }]);
 
       applyEvent(
          t,
@@ -259,17 +259,102 @@ describe('subagents', () => {
          },
          5000
       );
-      expect(run.agent).toEqual({
-         taskId: 'st_1',
-         summary: 'Run it',
-         status: 'done',
-         category: 'quick',
-         model: 'Claude Haiku',
-         tools: 5,
-         tokens: 103757,
-         took: 7488,
-         result: 'sub-ok',
-      });
+      expect(run.agents).toEqual([
+         {
+            taskId: 'st_1',
+            summary: 'Run it',
+            status: 'done',
+            category: 'quick',
+            model: 'Claude Haiku',
+            prompt: 'run it',
+            tools: 5,
+            tokens: 103757,
+            took: 7488,
+            result: 'sub-ok',
+         },
+      ]);
+   });
+
+   test('a foreground task answers in its own result, timed from its run stats', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'f1', toolName: 'task', args: { prompt: 'Reply GAMMA', category: 'quick', task_summary: 'gamma', run_in_background: false } },
+         {
+            type: 'tool_execution_update',
+            toolCallId: 'f1',
+            partialResult: {
+               content: [{ type: 'text', text: '↳ last: GAMMA' }],
+               details: { task_id: 'st_g', status: 'running', resolved_model: { display: 'Haiku' }, progress: { activity: 'gamma · category:quick(haiku) · turn 3 (2 tools) · running' } },
+            },
+         },
+      ]);
+      const run = t.blocks[0];
+      if (run?.kind !== 'tool') throw new Error('expected the task tool');
+      expect(run.agents?.[0]).toMatchObject({ status: 'running', model: 'Haiku', activity: 'turn 3 (2 tools)' });
+      applyEvent(t, {
+         type: 'tool_execution_end',
+         toolCallId: 'f1',
+         isError: false,
+         result: {
+            content: [{ type: 'text', text: 'GAMMA\n\n[task_id: st_g - continue with task_send(to="st_g", message="...")]' }],
+            details: { task_id: 'st_g', status: 'completed', run_stats: { runtime_ms: 5424, tool_calls: 2, total_tokens: 101895 } },
+         },
+      }, 9000);
+      expect(run.agents).toEqual([
+         { taskId: 'st_g', summary: 'gamma', status: 'done', category: 'quick', model: 'Haiku', prompt: 'Reply GAMMA', took: 5424, tools: 2, tokens: 101895, result: 'GAMMA' },
+      ]);
+   });
+
+   test('a foreground batch shows one live row per child and each child keeps its own answer', () => {
+      const t = emptyTranscript();
+      const args = {
+         run_in_background: false,
+         tasks: [
+            { prompt: 'Reply ALPHA', category: 'quick', task_summary: 'alpha' },
+            { prompt: 'Reply BETA', category: 'quick', task_summary: 'beta' },
+         ],
+      };
+      const item = (task_id: string, task_summary: string, status: string) => ({ task_id, task_summary, category: 'quick', resolved_model: { display: 'Haiku' }, status });
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'b1', toolName: 'task', args },
+         {
+            type: 'tool_execution_update',
+            toolCallId: 'b1',
+            partialResult: {
+               content: [{ type: 'text', text: '1. alpha · running' }],
+               details: {
+                  status: 'running',
+                  progress: { activity: 'alpha · category:quick(haiku) · turn 1 (1 tool) · running · 9 tok/s\nbeta · category:quick(haiku) · starting' },
+                  items: [item('st_a', 'alpha', 'running'), item('st_b', 'beta', 'running')],
+               },
+            },
+         },
+      ]);
+      const run = t.blocks[0];
+      if (run?.kind !== 'tool') throw new Error('expected the task tool');
+      expect(run.agents?.map(agent => [agent.summary, agent.status, agent.activity, agent.prompt])).toEqual([
+         ['alpha', 'running', 'turn 1 (1 tool)', 'Reply ALPHA'],
+         ['beta', 'running', 'starting', 'Reply BETA'],
+      ]);
+
+      applyEvent(t, {
+         type: 'tool_execution_end',
+         toolCallId: 'b1',
+         isError: false,
+         result: {
+            content: [
+               {
+                  type: 'text',
+                  text: 'Batch completed.\n1. st_a (completed): ALPHA\n\n[task_id: st_a - continue with task_send(to="st_a", message="...")]\n2. st_b (failed): no luck\n\n[task_id: st_b - continue with task_send(to="st_b", message="...")]',
+               },
+            ],
+            details: { task_id: 'st_a', status: 'completed', items: [{ task_id: 'st_a', status: 'completed' }, { task_id: 'st_b', status: 'failed' }] },
+         },
+      }, 9000);
+      expect(run.agents?.map(agent => [agent.summary, agent.model, agent.status, agent.activity, agent.result])).toEqual([
+         ['alpha', 'Haiku', 'done', undefined, 'ALPHA'],
+         ['beta', 'Haiku', 'failed', undefined, 'no luck'],
+      ]);
    });
 });
 
@@ -410,6 +495,6 @@ describe('loadMessages', () => {
             },
          ],
       });
-      expect(t.blocks[0]).toMatchObject({ agent: { status: 'done', took: 1200, tools: 3, tokens: 9000 } });
+      expect(t.blocks[0]).toMatchObject({ agents: [{ status: 'done', took: 1200, tools: 3, tokens: 9000 }] });
    });
 });

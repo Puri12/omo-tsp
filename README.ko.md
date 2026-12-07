@@ -34,7 +34,7 @@ Roadmap: [ROADMAP.md](ROADMAP.md)
 | thinking | 소요 시간이 있는 접을 수 있는 `thought` section |
 | 도구 호출 (`bash`, `read`, `grep`, `eval`, `todo` 등) | 상태·timer·target·output이 있는 tool card |
 | `edit` / `write` | 단어 단위 `diff`, `+N −M` 통계와 파일 코드 |
-| `task` subagent | 실행 중 timer, 완료 후 모델·도구·토큰·시간·최종 답변이 있는 agent row |
+| `task` subagent | `tasks: [...]` batch는 child마다 agent row. 실행 중 timer와 foreground 진행 상황(`turn 2 (3 tools)`), 완료 후 모델·도구·토큰·시간·최종 답변 |
 | todo list (`senpi.todo-state`) | composer 위 checklist와 todo card |
 | `setStatus`와 모델 | composer status bar와 모델 picker |
 | `select` / `confirm` / `input` dialog | composer 영역의 선택 chip, Yes/No 버튼, 입력창 |
@@ -80,7 +80,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | `read` output | 지원 | Read card 내부에 파일 내용 표시 | 알려진 문제 없음 |
 | Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
-| Background subagent | 지원 | 실행 row와 모델·도구·토큰·시간·결과 표시 | 실행 중 내부 진행, `tasks: [...]` 한 번에 여러 개, foreground 호출, `task_send`/`task_output`/`task_cancel` 표시는 [ROADMAP](ROADMAP.md)에 있음 |
+| Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·foreground 실시간 진행·도구·토큰·시간·결과 표시 | background child의 내부 진행과 `task_send`/`task_output`/`task_cancel` 표시는 [ROADMAP](ROADMAP.md)에 있음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시. 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음) | 복잡한 다중 필드 editor는 단순화됨 |
 | 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 별도 graph가 아니라 notice로 표시 |
 | Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |

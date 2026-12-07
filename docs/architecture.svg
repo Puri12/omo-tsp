@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760" role="img" aria-labelledby="title desc">
+  <title id="title">omo-tsp architecture</title>
+  <desc id="desc">Prompts travel from Tern through omo-tsp to omo RPC. Events are folded into a transcript and rendered back to Tern as native TSP nodes.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#151b2d"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".28"/>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#8b9abd"/>
+    </marker>
+    <style>
+      .title { font: 700 34px ui-sans-serif, system-ui, sans-serif; fill: #f8fafc }
+      .subtitle { font: 400 16px ui-sans-serif, system-ui, sans-serif; fill: #a8b3cc }
+      .label { font: 700 17px ui-sans-serif, system-ui, sans-serif; fill: #f8fafc }
+      .body { font: 400 14px ui-sans-serif, system-ui, sans-serif; fill: #b8c2d9 }
+      .mono { font: 600 13px ui-monospace, SFMono-Regular, monospace; fill: #c4b5fd }
+      .small { font: 500 12px ui-sans-serif, system-ui, sans-serif; fill: #94a3b8 }
+    </style>
+  </defs>
+
+  <rect width="1400" height="760" rx="28" fill="url(#bg)"/>
+  <circle cx="1280" cy="80" r="180" fill="#22d3ee" opacity=".055"/>
+  <circle cx="80" cy="690" r="220" fill="#8b5cf6" opacity=".06"/>
+
+  <text x="72" y="78" class="title">omo-tsp architecture</text>
+  <text x="72" y="110" class="subtitle">Native OmO chat in Tern, connected by the Tern Surface Protocol</text>
+  <rect x="72" y="136" width="1256" height="2" fill="url(#accent)" opacity=".65"/>
+
+  <!-- main flow -->
+  <g filter="url(#shadow)">
+    <rect x="72" y="188" width="240" height="190" rx="18" fill="#19233a" stroke="#33415f"/>
+    <rect x="344" y="188" width="290" height="190" rx="18" fill="#1c2540" stroke="#51437c"/>
+    <rect x="666" y="188" width="290" height="190" rx="18" fill="#1b2d3e" stroke="#315b70"/>
+    <rect x="988" y="188" width="340" height="190" rx="18" fill="#19233a" stroke="#33415f"/>
+  </g>
+
+  <text x="98" y="226" class="label">Tern</text>
+  <text x="98" y="254" class="body">composer + surface</text>
+  <text x="98" y="290" class="mono">connect()</text>
+  <text x="98" y="318" class="body">keys, paste, dialogs</text>
+  <text x="98" y="344" class="body">edit / undo / send</text>
+
+  <text x="370" y="226" class="label">omo-tsp</text>
+  <text x="370" y="254" class="body">native TSP client</text>
+  <text x="370" y="290" class="mono">main.ts</text>
+  <text x="370" y="318" class="body">lifecycle + input routing</text>
+  <text x="370" y="344" class="body">TSP nodes + blobs</text>
+
+  <text x="692" y="226" class="label">RPC bridge</text>
+  <text x="692" y="254" class="body">JSONL over stdin/stdout</text>
+  <text x="692" y="290" class="mono">rpc.ts</text>
+  <text x="692" y="318" class="body">prompt, steer, abort</text>
+  <text x="692" y="344" class="body">model + UI responses</text>
+
+  <text x="1014" y="226" class="label">omo</text>
+  <text x="1014" y="254" class="body">agent runtime</text>
+  <text x="1014" y="290" class="mono">omo --mode rpc</text>
+  <text x="1014" y="318" class="body">thinking, tools, agents</text>
+  <text x="1014" y="344" class="body">extensions + sessions</text>
+
+  <path d="M312 283H336" stroke="#8b9abd" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M634 283H658" stroke="#8b9abd" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M956 283H980" stroke="#8b9abd" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="174" y="416" class="small">user input</text>
+  <text x="470" y="416" class="small">TSP command</text>
+  <text x="776" y="416" class="small">JSONL events</text>
+
+  <!-- return path -->
+  <path d="M1158 395V470H194V395" fill="none" stroke="#22d3ee" stroke-width="2" stroke-dasharray="7 7" marker-end="url(#arrow)" opacity=".8"/>
+  <text x="650" y="462" class="small" text-anchor="middle">events return through the same bridge</text>
+
+  <!-- folding/rendering -->
+  <g filter="url(#shadow)">
+    <rect x="190" y="510" width="300" height="150" rx="18" fill="#211d3c" stroke="#51437c"/>
+    <rect x="550" y="510" width="300" height="150" rx="18" fill="#1b2d3e" stroke="#315b70"/>
+    <rect x="910" y="510" width="300" height="150" rx="18" fill="#19233a" stroke="#33415f"/>
+  </g>
+  <text x="216" y="548" class="label">transcript.ts</text>
+  <text x="216" y="578" class="body">fold events into blocks</text>
+  <text x="216" y="606" class="body">prompt · thought · tool</text>
+  <text x="216" y="632" class="body">diff · todo · agent · notice</text>
+
+  <text x="576" y="548" class="label">view.ts</text>
+  <text x="576" y="578" class="body">map blocks to omp roles</text>
+  <text x="576" y="606" class="body">cards, markdown, pickers</text>
+  <text x="576" y="632" class="body">composer, dialogs, images</text>
+
+  <text x="936" y="548" class="label">TSP surface</text>
+  <text x="936" y="578" class="body">native Tern rendering</text>
+  <text x="936" y="606" class="body">live stream + final state</text>
+  <text x="936" y="632" class="body">one coherent chat screen</text>
+
+  <path d="M490 585H542" stroke="#8b9abd" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M850 585H902" stroke="#8b9abd" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="700" y="710" class="small" text-anchor="middle">one event stream → one transcript → one native surface</text>
+</svg>

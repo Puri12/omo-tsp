@@ -1,0 +1,553 @@
+/**
+ * The transcript and composer as Tern nodes, in omp's role vocabulary (`omp.user`, `omp.assistant`,
+ * `omp.tool.<name>`, `omp.editor`, `omp.composer.*`, `omp.run`, …): Tern ships omp's stylesheets for those
+ * roles, so omo draws with omp's look without a stylesheet of its own. The shapes follow oh-my-pi's
+ * `coding-agent/src/ui` (MIT).
+ */
+import { node, type Node } from '@stencil-hq/tern';
+import { editDiffHunks } from './diff.ts';
+import { pickerNode, type Picker } from './picker.ts';
+import { toolTodo, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
+
+export interface Draft {
+   text: string;
+   cursor: number;
+   images: MessageImage[];
+}
+
+export interface ViewState {
+   transcript: Transcript;
+   draft: Draft;
+   ready: boolean;
+   now: number;
+   cwd: string;
+   picker?: Picker;
+   /** The blob id of an image sent to Tern (`session.blob`), for thumbnails. */
+   blobOf(image: MessageImage): string;
+}
+
+export const COMPOSER_ID = 'dock.composer.line.input';
+export const DIALOG_ID = 'dock.composer.dialog';
+export const DIALOG_EDITOR_ID = 'dock.composer.dialog.ed';
+export const MODEL_CHIP_ACTION = 'model';
+export const SUBMIT_ACTION = 'submit';
+export const INTERRUPT_ACTION = 'interrupt';
+export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
+
+type Tool = Extract<Block, { kind: 'tool' }>;
+type Reply = Extract<Block, { kind: 'reply' }>;
+type TargetKind = 'command' | 'path' | 'pattern' | 'query' | 'text';
+
+interface ToolLook {
+   title: string;
+   target?: string;
+   targetKind?: TargetKind;
+   href?: string;
+   meta?: string[];
+   body: Node[];
+   preview?: 'children' | 'none' | { lines: number };
+   open?: boolean;
+}
+
+const RUN_INPUT_PREVIEW_LINES = 6;
+const OUTPUT_PREVIEW_LINES = 10;
+
+const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const record = (value: unknown): Record<string, unknown> =>
+   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+const capitalize = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
+
+function relative(path: string | undefined, cwd: string): string | undefined {
+   return path?.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
+}
+
+function compact(n: number): string {
+   if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
+   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
+   return String(n);
+}
+
+function duration(ms: number): string {
+   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+   const minutes = Math.floor(ms / 60_000);
+   return `${minutes}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+
+const dollars = (cost: number): string => (cost < 0.005 ? '<$0.01' : `$${cost.toFixed(2)}`);
+
+function checklist(phases: TodoPhase[], mode: 'full' | 'hud', extra: Record<string, unknown> = {}): Node {
+   return node('checklist', {
+      ...extra,
+      mode,
+      phases: phases.map((phase, p) => ({
+         id: `ph${p}`,
+         title: phases.length > 1 || phase.name ? phase.name : undefined,
+         items: phase.items.map((item, i) => ({ id: `ph${p}.${i}`, text: item.text, status: item.status })),
+      })),
+   });
+}
+
+const RUN_STATE: Record<Tool['status'], { word: string; tone: string }> = {
+   pending: { word: 'Running', tone: 'pending' },
+   running: { word: 'Running', tone: 'pending' },
+   done: { word: 'Done', tone: 'success' },
+   error: { word: 'Failed', tone: 'error' },
+   cancelled: { word: 'Cancelled', tone: 'muted' },
+};
+
+/** One command or cell as omp's run box: the source, its output, and a foot naming the state and run time. */
+function runBox(block: Tool, kind: 'bash' | 'eval', source: string, lang: string, now: number): Node {
+   const state = RUN_STATE[block.status];
+   const live = block.status === 'running' || block.status === 'pending';
+   const ms = block.took ?? (block.at !== undefined ? now - block.at : undefined);
+   return node('col', { key: 'run', role: 'omp.run', gap: 'none', ...(block.status === 'error' ? { tone: 'error' } : {}) }, [
+      node('code', {
+         key: 'input',
+         role: kind === 'bash' ? 'omp.tool.bash.command' : 'omp.tool.eval.input',
+         lang,
+         wrap: true,
+         preview: { lines: RUN_INPUT_PREVIEW_LINES },
+         text: source.trimEnd(),
+      }),
+      ...(block.output
+         ? [
+              node('ansi', {
+                 key: 'output',
+                 role: kind === 'bash' ? 'omp.tool.bash.output' : 'omp.tool.eval.output',
+                 follow: true,
+                 preview: { lines: OUTPUT_PREVIEW_LINES },
+                 text: block.output,
+              }),
+           ]
+         : []),
+      node('row', { key: 'foot', role: 'omp.run.foot', gap: 'sm', align: 'center' }, [
+         node('text', { key: 'state', role: 'omp.run.state', spans: [{ t: state.word }], tone: state.tone }),
+         ...(ms !== undefined
+            ? [node('elapsed', { key: 'time', role: 'omp.run.time', age: ms, ...(live ? {} : { stopped: ms }), format: 'short' })]
+            : []),
+      ]),
+   ]);
+}
+
+const outputBody = (block: Tool): Node[] =>
+   block.output ? [node('ansi', { key: 'out', follow: true, preview: { lines: OUTPUT_PREVIEW_LINES }, text: block.output })] : [];
+
+function editLook(block: Tool, cwd: string): ToolLook {
+   const path = relative(str(block.args.path) ?? str(block.args.file_path), cwd);
+   const diff = block.status === 'done' ? str(record(block.details).diff) : undefined;
+   const hunks = diff ? editDiffHunks(diff) : [];
+   if (!hunks.length) return { title: 'Edit', target: path, targetKind: 'path', body: [] };
+   const lines = hunks.flatMap(hunk => hunk.lines);
+   const added = lines.filter(line => line.startsWith('+')).length;
+   const removed = lines.filter(line => line.startsWith('-')).length;
+   return {
+      title: 'Edit',
+      target: path && `${path}:${hunks[0]?.newStart ?? 1}`,
+      targetKind: 'path',
+      meta: [`+${added} −${removed}`],
+      body: [node('diff', { key: 'diff', role: 'omp.tool.edit.diff', hunks, path })],
+      preview: 'children',
+      open: true,
+   };
+}
+
+function toolLook(block: Tool, now: number, cwd: string): ToolLook {
+   const args = block.args;
+   const path = relative(str(args.path) ?? str(args.file_path), cwd);
+   switch (block.name) {
+      case 'bash':
+         return { title: 'Bash', body: [runBox(block, 'bash', str(args.command) ?? '', 'bash', now)], preview: 'children' };
+      case 'eval':
+         return {
+            title: 'Eval',
+            target: str(args.summary),
+            targetKind: 'text',
+            body: [runBox(block, 'eval', str(args.code) ?? '', str(args.language) ?? 'js', now)],
+            preview: 'children',
+         };
+      case 'read':
+         return { title: 'Read', target: path, targetKind: 'path', body: [] };
+      case 'edit':
+         return editLook(block, cwd);
+      case 'write': {
+         const content = str(args.content) ?? '';
+         return {
+            title: 'Write',
+            target: path,
+            targetKind: 'path',
+            meta: content ? [`+${content.split('\n').length}`] : undefined,
+            body: content ? [node('code', { key: 'code', text: content, path: str(args.path), preview: { lines: OUTPUT_PREVIEW_LINES } })] : [],
+            preview: 'children',
+         };
+      }
+      case 'grep':
+      case 'glob':
+      case 'find':
+         return { title: capitalize(block.name), target: str(args.pattern), targetKind: 'pattern', body: outputBody(block), preview: 'children' };
+      case 'ls':
+         return { title: 'Ls', target: path ?? '.', targetKind: 'path', body: outputBody(block), preview: 'children' };
+      case 'web_search':
+      case 'websearch':
+         return { title: 'Web search', target: str(args.query), targetKind: 'query', body: outputBody(block), preview: 'children' };
+      case 'webfetch':
+      case 'web_fetch':
+         return { title: 'Fetch', target: str(args.url), targetKind: 'text', href: str(args.url), body: outputBody(block), preview: 'children' };
+      case 'todo': {
+         const todo = toolTodo(block.details);
+         const items = (todo ?? []).flatMap(phase => phase.items);
+         const closed = items.filter(item => item.status === 'done' || item.status === 'dropped').length;
+         return {
+            title: 'Todo',
+            target: items.length ? `${closed}/${items.length}` : str(args.op),
+            targetKind: 'text',
+            body: todo ? [checklist(todo, 'full', { key: 'todo' })] : [],
+            preview: 'none',
+            open: true,
+         };
+      }
+      default: {
+         const first = Object.values(args).find(v => typeof v === 'string' && v !== '');
+         return {
+            title: capitalize(block.name),
+            target: typeof first === 'string' ? first.split('\n')[0] : undefined,
+            targetKind: 'text',
+            body: outputBody(block),
+            preview: 'children',
+         };
+      }
+   }
+}
+
+const ICON_NAME: Record<string, string> = { web_search: 'web', websearch: 'web', webfetch: 'fetch', web_fetch: 'fetch' };
+
+function agentNode(block: Tool, now: number): Node {
+   const agent = block.agent;
+   if (!agent) throw new Error('agentNode needs an agent run');
+   const running = agent.status === 'running';
+   const prompt = str(block.args.prompt);
+   return node(
+      'agent',
+      {
+         key: block.id,
+         role: 'omp.agent',
+         name: agent.category ?? 'task',
+         task: agent.summary,
+         status: agent.status,
+         ...(agent.model ? { model: agent.model } : {}),
+         stats: {
+            ...(agent.tools !== undefined ? { tools: agent.tools } : {}),
+            ...(agent.tokens !== undefined ? { tokens: agent.tokens } : {}),
+            ...(running && block.at !== undefined ? { age: now - block.at } : {}),
+            ...(agent.took !== undefined ? { took: agent.took } : {}),
+         },
+         collapsible: true,
+         collapsed: true,
+         ...(prompt ? { hovercard: node('md', { text: prompt }) } : {}),
+      },
+      agent.result ? [node('md', { key: 'result', role: 'omp.task.output', text: agent.result })] : []
+   );
+}
+
+function toolNode(block: Tool, now: number, cwd: string): Node {
+   if (block.agent) return agentNode(block, now);
+   const live = block.status === 'running' || block.status === 'pending';
+   const look = toolLook(block, now, cwd);
+   const body =
+      block.status === 'error' && block.output && !['bash', 'eval'].includes(block.name)
+         ? [node('text', { key: 'err', role: 'omp.tool.error', spans: [{ t: block.output, s: 'error' }], wrap: 'word' })]
+         : look.body;
+   const collapsible = body.length > 0;
+   return node(
+      'tool',
+      {
+         key: block.id,
+         role: `omp.tool.${block.name}`,
+         name: ICON_NAME[block.name] ?? block.name,
+         title: look.title,
+         ...(look.target ? { target: look.target, targetKind: look.targetKind ?? 'text' } : {}),
+         ...(look.href ? { href: look.href } : {}),
+         ...(look.meta ? { meta: look.meta } : {}),
+         status: block.status,
+         frame: 'inline',
+         ...(block.status === 'error' ? { tone: 'error' } : {}),
+         ...(block.at !== undefined ? { at: block.at } : {}),
+         ...(live && block.at !== undefined ? { age: now - block.at } : {}),
+         ...(block.took !== undefined ? { took: block.took } : {}),
+         ...(block.name === 'edit' || block.name === 'write' ? { access: 'write' } : block.name === 'bash' ? { access: 'execute' } : {}),
+         ...(collapsible
+            ? { collapsible, collapsed: !(live || look.open || block.status === 'error'), ...(look.preview ? { preview: look.preview } : {}) }
+            : {}),
+      },
+      body
+   );
+}
+
+function turnUsageText(usage: TurnUsage): string {
+   const parts = [duration(usage.elapsedMs), `${compact(usage.input + usage.output)} tok`];
+   if (usage.cost > 0) parts.push(dollars(usage.cost));
+   return `${parts.join(' · ')} this turn`;
+}
+
+function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>, key: string, now: number): Node {
+   const head = part.live
+      ? node('row', { key: 'head', gap: 'sm' }, [
+           node('spinner', { key: 'spin', style: 'starburst', role: 'omp.thinking.spin' }),
+           node('text', { key: 't', spans: [{ t: 'Thinking…', s: 'muted' }] }),
+           node('elapsed', { key: 'age', age: now - part.at, format: 'short' }),
+        ])
+      : node('text', {
+           key: 'head',
+           spans: [{ t: part.took === undefined ? 'Thought' : `Thought for ${Math.max(1, Math.round(part.took / 1000))}s`, s: 'muted' }],
+        });
+   return node(
+      'section',
+      {
+         key,
+         role: part.live ? 'omp.thinking.live' : 'omp.thinking',
+         chatPart: 'thought',
+         live: part.live,
+         collapsible: true,
+         collapsed: true,
+         ...(part.took !== undefined ? { took: Math.round(part.took) } : {}),
+      },
+      [head, node('md', { key: 'body', text: part.text, stream: part.live })]
+   );
+}
+
+function replyNode(block: Reply, now: number): Node {
+   const children = block.parts.map((part, i) =>
+      part.type === 'thought' ? thoughtNode(part, `p${i}`, now) : node('md', { key: `p${i}`, text: part.text, stream: part.live })
+   );
+   if (block.error)
+      children.push(node('text', { key: 'err', role: 'omp.error.message', spans: [{ t: block.error, s: 'error' }], wrap: 'word' }));
+   if (block.usage)
+      children.push(
+         node('row', { key: 'turn-usage', role: 'omp.turn.usage', gap: 'xs', align: 'center' }, [
+            node('text', { key: 'text', text: turnUsageText(block.usage) }),
+         ])
+      );
+   return node('col', { key: block.id, role: 'omp.assistant', chatPart: 'reply', interrupted: block.interrupted, gap: 'sm' }, children);
+}
+
+const extension = (mimeType: string): string => mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+
+function blockNode(block: Block, state: ViewState): Node {
+   const { now, cwd } = state;
+   switch (block.kind) {
+      case 'prompt':
+         return node('card', { key: block.id, role: 'omp.user', tone: 'user', chatPart: 'prompt' }, [
+            ...(block.images.length
+               ? [
+                    node(
+                       'row',
+                       { key: 'images', role: 'omp.user.images', gap: 'sm', wrap: true, align: 'start' },
+                       block.images.map((image, i) =>
+                          node('image', { key: `i${i}`, blob: state.blobOf(image), alt: `#${i + 1}`, max: { w: '240px', h: '160px' }, actions: { click: 'zoom' } })
+                       )
+                    ),
+                 ]
+               : []),
+            ...(block.text ? [node('md', { key: 't', text: block.text })] : []),
+         ]);
+      case 'reply':
+         return replyNode(block, now);
+      case 'tool':
+         return toolNode(block, now, cwd);
+      case 'notice':
+         return node('row', { key: block.id, role: `omp.notice.${block.tone}`, tone: block.tone, chatPart: 'notice', gap: 'sm', align: 'start' }, [
+            node('icon', { key: 'icon', name: block.tone, ...(block.tone === 'info' ? {} : { tone: block.tone }) }),
+            node('text', { key: 't', text: block.text, wrap: 'word' }),
+         ]);
+   }
+}
+
+function welcome(version: string | undefined): Node {
+   return node('card', { key: 'welcome', role: 'omp.welcome', chatPart: 'welcome' }, [
+      node('row', { key: 'lockup', role: 'omp.welcome.lockup', align: 'center', gap: 'md' }, [
+         node('col', { key: 'mark', role: 'omp.welcome.mark' }, [
+            node('text', { key: 'wordmark', role: 'omp.welcome.wordmark', spans: [{ t: 'omo', s: 'strong' }], wrap: 'none' }),
+            ...(version
+               ? [node('text', { key: 'version', role: 'omp.welcome.version', spans: [{ t: `v${version}`, s: 'dim mono' }], wrap: 'none' })]
+               : []),
+         ]),
+      ]),
+      node('row', { key: 'tip', role: 'omp.welcome.tip', align: 'start', gap: 'sm' }, [
+         node('icon', { key: 'icon', role: 'omp.welcome.tip-icon', name: 'lightbulb' }),
+         node('text', {
+            key: 'text',
+            role: 'omp.welcome.tip-text',
+            text: '/ lists commands, Ctrl+L switches the model, Esc interrupts, Ctrl+D quits.',
+            wrap: 'word',
+         }),
+      ]),
+   ]);
+}
+
+function dialogNode(dialog: Dialog): Node {
+   const head = dialog.title || (dialog.method === 'confirm' ? 'Confirm' : 'omo asks');
+   switch (dialog.method) {
+      case 'select':
+         return node('questions', {
+            key: 'dialog',
+            variant: 'inline',
+            step: 0,
+            answers: { q: dialog.options[dialog.selected] ?? '' },
+            items: [{ id: 'q', prompt: head, required: true, choices: dialog.options.map(option => ({ value: option, label: option })) }],
+            hint: '1–9 or ↑↓ to pick · Enter to answer · Esc to cancel',
+         });
+      case 'confirm':
+         return node('col', { key: 'dialog', gap: 'sm' }, [
+            node('text', { key: 'head', spans: [{ t: head, s: 'strong' }] }),
+            ...(dialog.message ? [node('md', { key: 'msg', text: dialog.message })] : []),
+            node('row', { key: 'btns', gap: 'sm', composerPart: 'actions' }, [
+               node('button', { key: 'yes', text: 'Yes', variant: 'primary', keys: ['enter'], actions: { click: 'yes' } }),
+               node('button', { key: 'no', text: 'No', variant: 'quiet', keys: ['escape'], actions: { click: 'no' } }),
+            ]),
+         ]);
+      case 'input':
+      case 'editor':
+         return node('col', { key: 'dialog', gap: 'sm' }, [
+            node('text', { key: 'head', spans: [{ t: head, s: 'strong' }] }),
+            node('editor', { key: 'ed', text: dialog.text, cursor: dialog.cursor, maxLines: 8 }),
+            node('text', { key: 'keys', text: 'Enter to answer · Esc to cancel', tone: 'muted' }),
+         ]);
+   }
+}
+
+/** The dock's working row as omp draws it: spinner, elapsed time, label, and a Stop control. */
+function workingRow(t: Transcript, now: number): Node {
+   return node('row', { key: 'working', role: 'omp.working', chatPart: 'working', align: 'center', gap: 'sm' }, [
+      node('spinner', { key: 'spinner', style: 'starburst', tone: 'accent' }),
+      node('elapsed', { key: 'elapsed', age: t.turn ? Math.max(0, now - t.turn.start) : 0, format: 'short' }),
+      node('text', { key: 'sep', role: 'omp.working.sep', text: '·' }),
+      node('shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
+      node('row', { key: 'fill', grow: 1 }),
+      node('row', { key: 'stop', role: 'omp.working.stop', gap: 'xs', align: 'center', title: 'Stop  esc', actions: { click: INTERRUPT_ACTION } }, [
+         node('kbd', { key: 'key', keys: ['escape'] }),
+         node('text', { key: 'verb', text: 'Stop' }),
+      ]),
+   ]);
+}
+
+function contextMeter(t: Transcript): Node[] {
+   const { contextTokens, contextWindow } = t.stats;
+   if (!contextWindow || contextTokens === undefined) return [];
+   const value = Math.min(1, contextTokens / contextWindow);
+   return [
+      node('meter', {
+         key: 'context',
+         role: 'omp.composer.context',
+         style: 'bar',
+         value,
+         label: `${Math.round(value * 100)}%`,
+         total: compact(contextWindow),
+         title: `Context ${compact(contextTokens)} of ${compact(contextWindow)} tokens`,
+         thresholds: { warn: 0.75, bad: 0.9 },
+      }),
+   ];
+}
+
+const PILL = /\u2590\s*(.+?)\s*\u258c/;
+
+/** A status as spans; a `▐ LABEL ▌` pill (pi-eni's mode badge) becomes a toned chip of its own. */
+function statusSpans(text: string): { t: string; s?: string }[] {
+   const match = PILL.exec(text);
+   if (!match || match.index === undefined) return [{ t: text }];
+   const label = match[1] ?? '';
+   const tone = /NORMAL|OFF/.test(label) ? 'error' : /AUTO/.test(label) ? 'warning' : 'accent';
+   const before = text.slice(0, match.index).trim();
+   const after = text.slice(match.index + match[0].length).trim();
+   return [
+      ...(before ? [{ t: `${before} ` }] : []),
+      { t: label, s: `strong ${tone}` },
+      ...(after ? [{ t: ` ${after}`, s: 'muted' }] : []),
+   ];
+}
+
+function composerBar(t: Transcript): Node {
+   const model = t.model
+      ? node('row', { key: 'model', role: 'omp.composer.model', composerPart: 'model', align: 'center', gap: 'xs', title: 'Switch model  Ctrl+L', actions: { click: MODEL_CHIP_ACTION } }, [
+           t.thinking ? node('effort', { key: 'effort', level: t.thinking, role: 'omp.composer.model.effort', title: `Thinking effort: ${t.thinking}` }) : node('icon', { key: 'icon', name: 'model' }),
+           node('text', { key: 'name', text: t.model.name ?? t.model.id, wrap: 'none' }),
+           node('icon', { key: 'chev', name: 'chev' }),
+        ])
+      : null;
+   const extras = node(
+      'status',
+      { key: 'extras', role: 'omp.composer.extras', composerPart: 'extras', transparent: true, grow: 1 },
+      [...t.status].map(([key, text]) => node('seg', { key: `s-${key.trim()}`, role: 'omp.composer.fact', spans: statusSpans(text) }))
+   );
+   const cost = t.stats.cost ? [node('text', { key: 'usage', role: 'omp.composer.usage', composerPart: 'usage', text: dollars(t.stats.cost), wrap: 'none', title: `Session cost ${dollars(t.stats.cost)}` })] : [];
+   const submit = t.working
+      ? node('text', { key: 'stop', role: 'omp.composer.stop', text: 'Stop', tone: 'error', title: 'Stop  esc', actions: { click: INTERRUPT_ACTION } })
+      : node('kbd', { key: 'send', role: 'omp.composer.send', keys: ['enter'], title: 'Send  ⏎', actions: { click: SUBMIT_ACTION } });
+   return node('row', { key: 'bar', role: 'omp.composer.bar', composerPart: 'bar', align: 'center', gap: 'sm' }, [
+      ...(model ? [model] : []),
+      extras,
+      ...cost,
+      submit,
+   ]);
+}
+
+export function view(state: ViewState): { main: Node; dock: Node; layer: Node | null } {
+   const t = state.transcript;
+   const mainChildren: Node[] = t.blocks.length ? t.blocks.map(block => blockNode(block, state)) : [welcome(t.version)];
+   const attachments = state.draft.images.length
+      ? [
+           node(
+              'row',
+              { key: 'attachments', role: 'omp.composer.chips', composerPart: 'attachments', gap: 'xs', wrap: true },
+              state.draft.images.map((image, i) =>
+                 node('attachment', {
+                    key: `img${i}`,
+                    variant: 'pill',
+                    name: `image-${i + 1}.${extension(image.mimeType)}`,
+                    mime: image.mimeType,
+                    size: Math.floor((image.data.length * 3) / 4),
+                    blob: state.blobOf(image),
+                    removable: true,
+                 })
+              )
+           ),
+        ]
+      : [];
+   const dialog = t.dialogs[0];
+   const dockChildren: Node[] = [];
+   const hasTodo = t.todo.some(phase => phase.items.length);
+   if (t.working || hasTodo)
+      dockChildren.push(
+         node('row', { key: 'activity', role: 'omp.hud.activity', chatPart: 'hud', align: 'center', gap: 'sm' }, [
+            ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
+            ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
+         ])
+      );
+   dockChildren.push(
+      node(
+         'col',
+         { key: 'composer', role: 'omp.editor', composerPart: 'composer', ask: dialog !== undefined, ...(t.working ? { tone: 'pending' } : {}) },
+         [
+            ...contextMeter(t),
+            ...attachments,
+            ...(dialog ? [dialogNode(dialog)] : []),
+            node('row', { key: 'line', role: 'omp.composer.line', align: 'start', gap: 'sm', hidden: dialog !== undefined }, [
+               node('editor', {
+                  key: 'input',
+                  text: state.draft.text,
+                  cursor: state.draft.cursor,
+                  placeholder: state.ready ? 'What are we cooking?' : 'Starting omo…',
+                  markdown: true,
+                  maxLines: 12,
+                  typeahead: !state.ready,
+                  sendable: state.ready,
+               }),
+            ]),
+            composerBar(t),
+         ]
+      )
+   );
+   return {
+      main: node('col', { gap: 'md' }, mainChildren),
+      dock: node('col', { gap: 'sm' }, dockChildren),
+      layer: state.picker ? node('col', {}, [pickerNode(state.picker, COMPOSER_ID, state.draft.text.length)]) : null,
+   };
+}

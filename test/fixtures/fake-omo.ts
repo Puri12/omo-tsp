@@ -1,0 +1,234 @@
+#!/usr/bin/env bun
+/**
+ * A stand-in for `omo --mode rpc` that plays fixed scenarios, so every omo-tsp view can be brought up in Tern on
+ * demand: `OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts`, then send `tools`, `agents`, `ask`,
+ * `errors` or `stream`. Event shapes are copied from captures of omo 5.1.101.
+ */
+import { createInterface } from 'node:readline';
+
+type Json = Record<string, unknown>;
+
+const STEP_MS = Number(process.env.FAKE_OMO_STEP_MS ?? 250);
+const emit = (record: Json): void => void process.stdout.write(`${JSON.stringify(record)}\n`);
+const pause = (ms = STEP_MS): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+const answers = new Map<string, (response: Json) => void>();
+let model = { id: 'cc/claude-opus-5-5', provider: 'puri-rm-rf', name: 'Claude Opus 5.5 (rm-rf)' };
+let thinking = 'medium';
+let call = 0;
+
+const ui = (method: string, fields: Json): Promise<Json> => {
+   const id = `ui-${++call}`;
+   emit({ type: 'extension_ui_request', id, method, ...fields });
+   return new Promise(resolve => answers.set(id, resolve));
+};
+const status = (statusKey: string, statusText?: string): void =>
+   emit({ type: 'extension_ui_request', id: `st-${++call}`, method: 'setStatus', statusKey, ...(statusText ? { statusText } : {}) });
+
+async function say(text: string, thought?: string): Promise<void> {
+   emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
+   if (thought) {
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start' } });
+      for (const chunk of thought.match(/.{1,24}/gs) ?? []) {
+         emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: chunk } });
+         await pause(40);
+      }
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end' } });
+   }
+   emit({ type: 'message_update', assistantMessageEvent: { type: 'text_start' } });
+   for (const chunk of text.match(/.{1,16}/gs) ?? []) {
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: chunk } });
+      await pause(30);
+   }
+   emit({ type: 'message_update', assistantMessageEvent: { type: 'text_end' } });
+   emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] } });
+}
+
+async function tool(name: string, args: Json, result: { text: string; details?: Json; isError?: boolean; partial?: string[] }): Promise<void> {
+   const toolCallId = `call-${++call}`;
+   emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
+   emit({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_end', toolCall: { type: 'toolCall', id: toolCallId, name, arguments: args } } });
+   emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse' } });
+   emit({ type: 'tool_execution_start', toolCallId, toolName: name, args });
+   for (const text of result.partial ?? []) {
+      await pause();
+      emit({ type: 'tool_execution_update', toolCallId, toolName: name, partialResult: { content: [{ type: 'text', text }] } });
+   }
+   await pause();
+   emit({
+      type: 'tool_execution_end',
+      toolCallId,
+      toolName: name,
+      isError: result.isError === true,
+      result: { content: [{ type: 'text', text: result.text }], details: result.details },
+   });
+}
+
+const todoState = (phases: Json[]): void =>
+   emit({ type: 'entry_appended', entry: { type: 'custom', customType: 'senpi.todo-state', data: { schema: 'v2', phases } } });
+
+const SCENARIOS: Record<string, () => Promise<void>> = {
+   async tools() {
+      const phases = (a: string, b: string) => [
+         { name: 'Inspect', tasks: [{ content: 'Read the config loader', status: a }] },
+         { name: 'Change', tasks: [{ content: 'Raise the retry limit', status: b }, { content: 'Run the tests', status: 'pending' }] },
+      ];
+      await tool('todo', { op: 'init' }, { text: 'Todo list ready', details: { phases: phases('in_progress', 'pending') } });
+      todoState(phases('in_progress', 'pending'));
+      await tool('read', { path: 'src/config.ts' }, { text: 'export const retries = 3;\nexport const timeoutMs = 5_000;' });
+      await tool('grep', { pattern: 'retries', path: 'src' }, { text: 'src/config.ts:1: export const retries = 3;\nsrc/client.ts:14: for (let i = 0; i < retries; i++) {' });
+      await tool(
+         'edit',
+         { path: 'src/config.ts' },
+         { text: 'Edited src/config.ts', details: { diff: '- 1 export const retries = 3;\n+ 1 export const retries = 5;\n  2 export const timeoutMs = 5_000;' } }
+      );
+      await tool('write', { path: 'docs/retries.md', content: '# Retries\n\nThe client now retries **5** times.\n' }, { text: 'Wrote docs/retries.md' });
+      todoState(phases('completed', 'completed'));
+      await tool(
+         'eval',
+         { language: 'js', summary: 'Running the test suite', code: 'const r = await tool.bash({ command: "bun test" });\nprint(r.text);' },
+         { text: '\u001b[32m 42 pass\u001b[0m\n  0 fail\nRan 42 tests across 7 files. [1.20s]', partial: ['1/1 cells running', ' 12 pass'] }
+      );
+      await tool('bash', { command: 'git diff --stat' }, { text: ' src/config.ts   | 2 +-\n docs/retries.md | 3 +++\n 2 files changed, 4 insertions(+), 1 deletion(-)' });
+      await tool('web_search', { query: 'exponential backoff jitter' }, { text: '1. Exponential Backoff And Jitter - AWS Architecture Blog' });
+      await tool('todo', { op: 'done', task: 'Run the tests' }, { text: 'done', details: { phases: phases('completed', 'completed').map(p => ({ ...p, tasks: (p.tasks as Json[]).map(t => ({ ...t, status: 'completed' })) })) } });
+      todoState(phases('completed', 'completed').map(p => ({ ...p, tasks: (p.tasks as Json[]).map(t => ({ ...t, status: 'completed' })) })));
+      await say('Raised the retry limit to **5** and documented it. All `42` tests pass.', 'The loader reads `retries` from config; bumping it is a one-line change.');
+   },
+   async agents() {
+      const start = async (summary: string, category: string, id: string): Promise<void> =>
+         tool('task', { category, prompt: `Steps:\n1. ${summary}.\n2. Report back.`, task_summary: summary, run_in_background: true }, {
+            text: `Started task ${summary} (${id}, running)`,
+            details: { task_id: id, status: 'running', task_summary: summary, category, resolved_model: { display: category === 'quick' ? 'Claude Haiku 5.5' : 'Claude Opus 5.5' } },
+         });
+      await start('Audit the retry call sites', 'quick', 'st_fake1');
+      await start('Draft the migration plan', 'deep-low', 'st_fake2');
+      await say('Two subagents are running; I will report when they finish.');
+      emit({ type: 'agent_settled' });
+      await pause(3000);
+      emit({
+         type: 'message_start',
+         message: {
+            role: 'custom',
+            customType: 'omo-senpi:wake',
+            details: {
+               producerDetails: [
+                  {
+                     customType: 'senpi-task.completion',
+                     details: [
+                        {
+                           task_id: 'st_fake1',
+                           status: 'completed',
+                           duration_ms: 7488,
+                           final_response: 'Found **3** retry loops: `client.ts:14`, `sync.ts:40`, `upload.ts:88`.',
+                           resolved_model: { display: 'Claude Haiku 5.5' },
+                           run_stats: { tool_calls: 5, total_tokens: 103757 },
+                        },
+                     ],
+                  },
+               ],
+            },
+         },
+      });
+   },
+   async ask() {
+      const picked = await ui('select', { title: 'Which retry policy should I use?', options: ['Exponential backoff', 'Fixed delay', 'No retries'] });
+      const confirmed = await ui('confirm', { title: 'Apply the change?', message: `This edits **src/config.ts** to use _${String(picked.value ?? 'nothing')}_.` });
+      const named = await ui('input', { title: 'Name the new setting', prefill: 'retryPolicy' });
+      await say(`You chose **${String(picked.value ?? 'nothing')}**, confirmed: \`${String(confirmed.confirmed ?? false)}\`, name: \`${String(named.value ?? '')}\`.`);
+   },
+   async errors() {
+      ui('notify', { message: 'Memory sync is slow today.', notifyType: 'warning' });
+      emit({ type: 'extension_error', extensionPath: '<builtin:websearch>', error: 'Search provider returned 429' });
+      emit({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, errorMessage: 'overloaded_error' });
+      await tool('bash', { command: 'bun run build' }, { text: 'error: Cannot find module "./missing"', isError: true });
+      emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'The build failed, so I tried' } });
+      emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: 'Provider error: 529 overloaded' } });
+   },
+   async stream() {
+      await say(
+         [
+            '## Retry plan',
+            '',
+            '| Step | Change |',
+            '| --- | --- |',
+            '| 1 | Add jitter to `backoff()` |',
+            '| 2 | Cap the delay at 30 s |',
+            '',
+            '```ts',
+            'export function backoff(attempt: number): number {',
+            '   return Math.min(30_000, 2 ** attempt * 100) * (0.5 + Math.random());',
+            '}',
+            '```',
+            '',
+            '- keeps the first retry fast',
+            '- spreads clients out under load',
+         ].join('\n'),
+         'Jitter avoids synchronized retries; a cap keeps the worst case bounded.'
+      );
+   },
+};
+
+async function runPrompt(message: string): Promise<void> {
+   emit({ type: 'agent_start' });
+   emit({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: message }] } });
+   const scenario = SCENARIOS[message.trim().split(/\s+/)[0] ?? ''];
+   if (scenario) await scenario();
+   else await say(`Fake omo knows: ${Object.keys(SCENARIOS).map(name => `\`${name}\``).join(', ')}.`);
+   emit({ type: 'agent_settled' });
+}
+
+const models = [
+   { id: 'cc/claude-opus-5-5', provider: 'puri-rm-rf', name: 'Claude Opus 5.5 (rm-rf)' },
+   { id: 'cc/claude-haiku-5-5', provider: 'puri-rm-rf', name: 'Claude Haiku 5.5 (rm-rf)' },
+   { id: 'gpt-5.5', provider: 'openai', name: 'GPT-5.5' },
+   { id: 'gemini-3-pro', provider: 'google', name: 'Gemini 3 Pro' },
+];
+
+const respond = (id: unknown, command: string, data?: unknown): void => emit({ type: 'response', id, command, success: true, data });
+
+createInterface({ input: process.stdin }).on('line', line => {
+   const request = JSON.parse(line) as Json;
+   switch (request.type) {
+      case 'get_state':
+         return respond(request.id, 'get_state', { model, thinkingLevel: thinking, isStreaming: false, sessionName: 'fake session' });
+      case 'get_messages':
+         return respond(request.id, 'get_messages', { messages: [] });
+      case 'get_available_models':
+         return respond(request.id, 'get_available_models', { models });
+      case 'get_available_thinking_levels':
+         return respond(request.id, 'get_available_thinking_levels', { levels: ['off', 'low', 'medium', 'high', 'max'] });
+      case 'get_commands':
+         return respond(request.id, 'get_commands', {
+            commands: [
+               { name: 'todo', description: 'Show or edit the todo list', source: 'extension' },
+               { name: 'goal', description: 'Set a goal for this thread', source: 'extension' },
+               { name: 'handoff', description: 'Write a handoff note', source: 'extension' },
+               { name: 'git', description: 'Commit, push, rebase', source: 'skill' },
+            ],
+         });
+      case 'set_model': {
+         const next = models.find(m => m.id === request.modelId && m.provider === request.provider);
+         if (next) model = next;
+         respond(request.id, 'set_model', model);
+         return emit({ type: 'model_changed', model, thinkingLevel: thinking });
+      }
+      case 'set_thinking_level':
+         thinking = String(request.level);
+         respond(request.id, 'set_thinking_level');
+         return emit({ type: 'thinking_level_changed', level: thinking });
+      case 'abort':
+         return respond(request.id, 'abort');
+      case 'prompt':
+         respond(request.id, 'prompt', { disposition: 'started' });
+         void runPrompt(String(request.message));
+         return;
+      case 'extension_ui_response':
+         answers.get(String(request.id))?.(request);
+         answers.delete(String(request.id));
+         return;
+   }
+});
+
+status('eni', '\u001b[1m 🔒 AUTO \u001b[22m claude/opus-5-5');
+status('memory', 'mem: fake 1m ago');

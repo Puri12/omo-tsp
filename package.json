@@ -1,0 +1,23 @@
+{
+  "name": "omo-tsp",
+  "version": "0.1.0",
+  "description": "Run omo as a native Tern chat over the Tern Surface Protocol",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "omo-tsp": "src/main.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@stencil-hq/tern": "0.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.2",
+    "typescript": "6.0.3"
+  }
+}

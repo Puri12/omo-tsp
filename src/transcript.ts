@@ -1,0 +1,463 @@
+import { stripVTControlCharacters } from 'node:util';
+import type { RpcEvent } from './rpc.ts';
+
+export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled';
+
+export interface AgentRun {
+   taskId: string;
+   summary: string;
+   status: 'running' | 'done' | 'failed' | 'aborted';
+   category?: string;
+   model?: string;
+   tools?: number;
+   tokens?: number;
+   took?: number;
+   result?: string;
+}
+
+export interface MessageImage {
+   data: string;
+   mimeType: string;
+}
+
+export interface TurnUsage {
+   elapsedMs: number;
+   input: number;
+   output: number;
+   cost: number;
+}
+
+export interface SessionStats {
+   contextTokens?: number;
+   contextWindow?: number;
+   cost?: number;
+}
+
+export interface ModelRef {
+   provider: string;
+   id: string;
+   name?: string;
+}
+
+export type ReplyPart =
+   | { type: 'thought'; text: string; live: boolean; at: number; took?: number }
+   | { type: 'text'; text: string; live: boolean };
+
+export type Block =
+   | { kind: 'prompt'; id: string; text: string; images: MessageImage[] }
+   | { kind: 'reply'; id: string; parts: ReplyPart[]; interrupted: boolean; error?: string; usage?: TurnUsage }
+   | {
+        kind: 'tool';
+        id: string;
+        name: string;
+        args: Record<string, unknown>;
+        status: ToolStatus;
+        output: string;
+        details?: unknown;
+        at?: number;
+        took?: number;
+        agent?: AgentRun;
+     }
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error' };
+
+export type TodoStatus = 'pending' | 'active' | 'done' | 'dropped';
+export type TodoPhase = { name: string; items: { text: string; status: TodoStatus }[] };
+
+export type Dialog =
+   | { id: string; method: 'select'; title: string; options: string[]; selected: number }
+   | { id: string; method: 'confirm'; title: string; message: string }
+   | { id: string; method: 'input' | 'editor'; title: string; text: string; cursor: number };
+
+export interface Transcript {
+   blocks: Block[];
+   todo: TodoPhase[];
+   working: boolean;
+   status: Map<string, string>;
+   dialogs: Dialog[];
+   title?: string;
+   model?: ModelRef;
+   thinking?: string;
+   /** The person interrupted the run: tools that end in an error now were cut short, not failed. */
+   aborting?: boolean;
+   turn?: { start: number; input: number; output: number; cost: number };
+   stats: SessionStats;
+   version?: string;
+}
+
+export function emptyTranscript(): Transcript {
+   return { blocks: [], todo: [], working: false, status: new Map(), dialogs: [], stats: {} };
+}
+
+const TODO_STATE_ENTRY = 'senpi.todo-state';
+const TASK_WAKE_MESSAGE = 'omo-senpi:wake';
+const TASK_COMPLETION = 'senpi-task.completion';
+const MAX_OUTPUT = 20_000;
+const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+
+let nextId = 0;
+const freshId = (prefix: string): string => `${prefix}${++nextId}`;
+
+const record = (value: unknown): Record<string, unknown> =>
+   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/** The text parts of a message or tool result's `content`, model-only reminders removed. */
+export function contentText(content: unknown): string {
+   if (typeof content === 'string') return content;
+   if (!Array.isArray(content)) return '';
+   return content
+      .flatMap(part => (record(part).type === 'text' ? [str(record(part).text) ?? ''] : []))
+      .join('\n')
+      .replace(SYSTEM_REMINDER, '')
+      .trim();
+}
+
+function contentImages(content: unknown): MessageImage[] {
+   if (!Array.isArray(content)) return [];
+   return content.flatMap(part => {
+      const p = record(part);
+      const data = str(p.data);
+      const mimeType = str(p.mimeType);
+      return p.type === 'image' && data && mimeType ? [{ data, mimeType }] : [];
+   });
+}
+
+const prompt = (content: unknown): Block => ({ kind: 'prompt', id: freshId('p'), text: contentText(content), images: contentImages(content) });
+
+const clip = (text: string): string =>
+   text.length > MAX_OUTPUT ? `…\n${text.slice(text.length - MAX_OUTPUT)}` : text;
+
+function todoPhases(state: unknown): TodoPhase[] | undefined {
+   const phases = record(state).phases;
+   if (!Array.isArray(phases)) return undefined;
+   const statusOf: Record<string, TodoStatus> = {
+      pending: 'pending',
+      in_progress: 'active',
+      completed: 'done',
+      abandoned: 'dropped',
+   };
+   return phases.map(phase => ({
+      name: str(record(phase).name) ?? '',
+      items: (Array.isArray(record(phase).tasks) ? (record(phase).tasks as unknown[]) : []).map(task => ({
+         text: str(record(task).content) ?? '',
+         status: statusOf[str(record(task).status) ?? ''] ?? 'pending',
+      })),
+   }));
+}
+
+export const toolTodo = (details: unknown): TodoPhase[] | undefined => todoPhases(details);
+
+function currentReply(t: Transcript): Extract<Block, { kind: 'reply' }> {
+   const last = t.blocks.at(-1);
+   if (last?.kind === 'reply') return last;
+   const reply: Block = { kind: 'reply', id: freshId('r'), parts: [], interrupted: false };
+   t.blocks.push(reply);
+   return reply;
+}
+
+function findTool(t: Transcript, id: string): Extract<Block, { kind: 'tool' }> | undefined {
+   for (let i = t.blocks.length - 1; i >= 0; i--) {
+      const block = t.blocks[i];
+      if (block?.kind === 'tool' && block.id === id) return block;
+   }
+   return undefined;
+}
+
+function upsertTool(t: Transcript, id: string, name: string): Extract<Block, { kind: 'tool' }> {
+   const found = findTool(t, id);
+   if (found) return found;
+   const tool: Block = { kind: 'tool', id, name, args: {}, status: 'pending', output: '' };
+   t.blocks.push(tool);
+   return tool;
+}
+
+/** Drops finished replies with nothing to show: a message of tool calls only leaves one before its tools. */
+function pruneEmptyReplies(t: Transcript): void {
+   t.blocks = t.blocks.filter(
+      b => b.kind !== 'reply' || b.parts.length > 0 || b.error !== undefined || b.interrupted
+   );
+}
+
+export function modelRef(value: unknown): ModelRef | undefined {
+   const model = record(value);
+   const id = str(model.id);
+   const provider = str(model.provider);
+   return id && provider ? { id, provider, name: str(model.name) } : undefined;
+}
+
+export function notice(t: Transcript, text: string, tone: 'info' | 'warning' | 'error' = 'info'): void {
+   t.blocks.push({ kind: 'notice', id: freshId('n'), text, tone });
+}
+
+function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now: number): void {
+   const type = str(event.type);
+   if (type === 'thinking_start') {
+      currentReply(t).parts.push({ type: 'thought', text: '', live: true, at: now });
+   } else if (type === 'thinking_delta' || type === 'text_delta') {
+      const reply = currentReply(t);
+      const kind = type === 'thinking_delta' ? 'thought' : 'text';
+      let part = reply.parts.at(-1);
+      if (part?.type !== kind || !part.live) {
+         part = kind === 'thought' ? { type: 'thought', text: '', live: true, at: now } : { type: 'text', text: '', live: true };
+         reply.parts.push(part);
+      }
+      part.text += str(event.delta) ?? '';
+   } else if (type === 'thinking_end') {
+      const part = currentReply(t).parts.findLast(p => p.type === 'thought' && p.live);
+      if (part?.type === 'thought') {
+         part.live = false;
+         part.took = now - part.at;
+      }
+   } else if (type === 'text_start') {
+      currentReply(t).parts.push({ type: 'text', text: '', live: true });
+   } else if (type === 'text_end') {
+      const part = currentReply(t).parts.findLast(p => p.type === 'text' && p.live);
+      if (part) part.live = false;
+   } else if (type === 'toolcall_start' || type === 'toolcall_end') {
+      const content = record(event.partial).content;
+      const call = record(event.toolCall ?? (Array.isArray(content) ? content[Number(event.contentIndex ?? 0)] : undefined));
+      const id = str(call.id);
+      if (!id) return;
+      const tool = upsertTool(t, id, str(call.name) ?? 'tool');
+      if (type === 'toolcall_end') tool.args = record(call.arguments);
+   }
+}
+
+function endAssistantMessage(t: Transcript, message: Record<string, unknown>): void {
+   const last = t.blocks.findLast(b => b.kind === 'reply');
+   const stop = str(message.stopReason);
+   const usage = record(message.usage);
+   if (t.turn) {
+      t.turn.input += (num(usage.input) ?? 0) + (num(usage.cacheRead) ?? 0) + (num(usage.cacheWrite) ?? 0);
+      t.turn.output += num(usage.output) ?? 0;
+      t.turn.cost += num(record(usage.cost).total) ?? 0;
+   }
+   if (last?.kind === 'reply') {
+      for (const part of last.parts) part.live = false;
+      if (stop === 'error') last.error = str(message.errorMessage) ?? 'The request failed.';
+      if (stop === 'aborted') last.interrupted = true;
+   } else if (stop === 'error') {
+      notice(t, str(message.errorMessage) ?? 'The request failed.', 'error');
+   }
+   pruneEmptyReplies(t);
+}
+
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+
+function agentStatus(status: unknown): AgentRun['status'] {
+   if (status === 'completed') return 'done';
+   if (status === 'cancelled' || status === 'aborted') return 'aborted';
+   if (status === 'failed' || status === 'error') return 'failed';
+   return 'running';
+}
+
+function finishTool(tool: Extract<Block, { kind: 'tool' }>, isError: boolean, content: unknown, details: unknown): void {
+   tool.status = isError ? 'error' : 'done';
+   tool.output = clip(contentText(content));
+   tool.details = details;
+   const d = record(details);
+   if (tool.name !== 'task' || !str(d.task_id)) return;
+   tool.agent = {
+      taskId: str(d.task_id) ?? '',
+      summary: str(d.task_summary) ?? str(tool.args.task_summary) ?? 'Subagent',
+      status: isError ? 'failed' : agentStatus(d.status),
+      category: str(d.category) ?? str(tool.args.category),
+      model: str(record(d.resolved_model).display) ?? str(record(d.resolved_model).model_id),
+   };
+}
+
+/** Fills subagent rows from the `senpi-task.completion` records a task wake message carries. */
+function applyTaskCompletions(t: Transcript, message: Record<string, unknown>): void {
+   for (const producer of Array.isArray(record(message.details).producerDetails) ? (record(message.details).producerDetails as unknown[]) : []) {
+      if (record(producer).customType !== TASK_COMPLETION) continue;
+      const completions = record(producer).details;
+      for (const completion of Array.isArray(completions) ? completions.map(record) : []) {
+         const run = t.blocks.find(b => b.kind === 'tool' && b.agent?.taskId === completion.task_id);
+         if (run?.kind !== 'tool' || !run.agent) continue;
+         const stats = record(completion.run_stats);
+         Object.assign(run.agent, {
+            status: agentStatus(completion.status),
+            model: str(record(completion.resolved_model).display) ?? run.agent.model,
+            tools: num(stats.tool_calls),
+            tokens: num(stats.total_tokens) ?? num(completion.tokens),
+            took: num(completion.duration_ms),
+            result: str(completion.final_response),
+         });
+      }
+   }
+}
+
+/** Hangs the finished turn's time, tokens and cost under its last reply, as omp's turn footer. */
+function closeTurn(t: Transcript, now: number): void {
+   const turn = t.turn;
+   t.turn = undefined;
+   const reply = t.blocks.findLast(b => b.kind === 'reply');
+   if (!turn || reply?.kind !== 'reply' || turn.input + turn.output === 0) return;
+   reply.usage = { elapsedMs: now - turn.start, input: turn.input, output: turn.output, cost: turn.cost };
+}
+
+export function applySessionStats(t: Transcript, data: unknown): void {
+   const stats = record(data);
+   const context = record(stats.contextUsage);
+   t.stats = { contextTokens: num(context.tokens), contextWindow: num(context.contextWindow), cost: num(stats.cost) };
+}
+
+function settleOpenWork(t: Transcript): void {
+   for (const block of t.blocks) {
+      if (block.kind === 'tool' && (block.status === 'pending' || block.status === 'running')) block.status = 'cancelled';
+      if (block.kind === 'reply') for (const part of block.parts) part.live = false;
+   }
+   pruneEmptyReplies(t);
+}
+
+export function applyUiRequest(t: Transcript, event: RpcEvent): 'answer' | 'none' {
+   const id = str(event.id) ?? '';
+   const method = str(event.method);
+   const title = str(event.title) ?? '';
+   switch (method) {
+      case 'setStatus': {
+         const key = str(event.statusKey) ?? '';
+         const text = stripVTControlCharacters(str(event.statusText) ?? '')
+            .replace(/[\u00a0\u200b]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+         if (text) t.status.set(key, text);
+         else t.status.delete(key);
+         return 'none';
+      }
+      case 'notify': {
+         const tone = str(event.notifyType);
+         notice(t, str(event.message) ?? '', tone === 'error' ? 'error' : tone === 'warning' ? 'warning' : 'info');
+         return 'answer';
+      }
+      case 'select': {
+         const options = Array.isArray(event.options) ? event.options.map(String) : [];
+         if (!options.length) return 'answer';
+         t.dialogs.push({ id, method, title, options, selected: 0 });
+         return 'none';
+      }
+      case 'confirm':
+         t.dialogs.push({ id, method, title, message: str(event.message) ?? '' });
+         return 'none';
+      case 'input':
+      case 'editor': {
+         const text = str(event.prefill) ?? '';
+         t.dialogs.push({ id, method, title, text, cursor: text.length });
+         return 'none';
+      }
+      case 'setTitle':
+         t.title = str(event.title) ?? t.title;
+         return 'none';
+      case 'setWidget':
+      case 'set_editor_text':
+      case 'setSubagentCost':
+         return 'none';
+      default:
+         return 'answer';
+   }
+}
+
+export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
+   switch (event.type) {
+      case 'message_start': {
+         const message = record(event.message);
+         if (message.role === 'user') t.blocks.push(prompt(message.content));
+         else if (message.role === 'assistant') t.blocks.push({ kind: 'reply', id: freshId('r'), parts: [], interrupted: false });
+         else if (message.customType === TASK_WAKE_MESSAGE) applyTaskCompletions(t, message);
+         return;
+      }
+      case 'message_update':
+         applyAssistantEvent(t, record(event.assistantMessageEvent), now);
+         return;
+      case 'message_end': {
+         const message = record(event.message);
+         if (message.role === 'assistant') endAssistantMessage(t, message);
+         return;
+      }
+      case 'tool_execution_start': {
+         const tool = upsertTool(t, str(event.toolCallId) ?? freshId('t'), str(event.toolName) ?? 'tool');
+         tool.args = record(event.args);
+         tool.status = 'running';
+         tool.at = now;
+         return;
+      }
+      case 'tool_execution_update': {
+         const tool = findTool(t, str(event.toolCallId) ?? '');
+         if (tool) tool.output = clip(contentText(record(event.partialResult).content));
+         return;
+      }
+      case 'tool_execution_end': {
+         const tool = findTool(t, str(event.toolCallId) ?? '');
+         if (!tool) return;
+         const result = record(event.result);
+         finishTool(tool, event.isError === true, result.content, result.details);
+         if (tool.status === 'error' && t.aborting) tool.status = 'cancelled';
+         if (tool.at !== undefined) tool.took = now - tool.at;
+         return;
+      }
+      case 'entry_appended': {
+         const entry = record(event.entry);
+         if (entry.type === 'custom' && entry.customType === TODO_STATE_ENTRY) t.todo = todoPhases(entry.data) ?? t.todo;
+         return;
+      }
+      case 'session_info_changed':
+         t.title = str(event.name) ?? t.title;
+         return;
+      case 'model_changed':
+         t.model = modelRef(event.model) ?? t.model;
+         t.thinking = str(event.thinkingLevel) ?? t.thinking;
+         return;
+      case 'thinking_level_changed':
+         t.thinking = str(event.level) ?? t.thinking;
+         return;
+      case 'auto_retry_start':
+         notice(t, `Retrying (${String(event.attempt ?? '?')}/${String(event.maxAttempts ?? '?')}): ${str(event.errorMessage) ?? 'request failed'}`, 'warning');
+         return;
+      case 'extension_error':
+         notice(t, `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`, 'warning');
+         return;
+      case 'compaction_start':
+      case 'auto_compaction_start':
+         notice(t, 'Compacting the context…');
+         return;
+      case 'agent_start':
+         t.working = true;
+         t.turn ??= { start: now, input: 0, output: 0, cost: 0 };
+         return;
+      case 'agent_settled':
+         t.working = false;
+         t.aborting = false;
+         settleOpenWork(t);
+         closeTurn(t, now);
+         return;
+   }
+}
+
+export function loadMessages(t: Transcript, data: unknown): void {
+   const messages = record(data).messages;
+   if (!Array.isArray(messages)) return;
+   for (const raw of messages) {
+      const message = record(raw);
+      if (message.role === 'user') {
+         t.blocks.push(prompt(message.content));
+      } else if (message.role === 'assistant') {
+         const reply: Extract<Block, { kind: 'reply' }> = { kind: 'reply', id: freshId('r'), parts: [], interrupted: false };
+         t.blocks.push(reply);
+         for (const part of Array.isArray(message.content) ? message.content.map(record) : []) {
+            if (part.type === 'thinking' && str(part.thinking)) reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0 });
+            else if (part.type === 'text' && str(part.text)) reply.parts.push({ type: 'text', text: str(part.text) ?? '', live: false });
+            else if (part.type === 'toolCall' && str(part.id))
+               t.blocks.push({ kind: 'tool', id: str(part.id) ?? '', name: str(part.name) ?? 'tool', args: record(part.arguments), status: 'done', output: '' });
+         }
+         if (reply.parts.length === 0) t.blocks.splice(t.blocks.indexOf(reply), 1);
+         else if (message.stopReason === 'aborted') reply.interrupted = true;
+      } else if (message.role === 'toolResult') {
+         const tool = findTool(t, str(message.toolCallId) ?? '');
+         if (!tool) continue;
+         finishTool(tool, message.isError === true, message.content, message.details);
+         if (tool.name === 'todo') t.todo = toolTodo(message.details) ?? t.todo;
+      } else if (message.customType === TASK_WAKE_MESSAGE) {
+         applyTaskCompletions(t, message);
+      }
+   }
+}

@@ -1,0 +1,427 @@
+#!/usr/bin/env bun
+import { execFile, spawn } from 'node:child_process';
+import { connect, type Key, type TspEvent } from '@stencil-hq/tern';
+import pkg from '../package.json' with { type: 'json' };
+import { editDraft, type Editable } from './draft.ts';
+import {
+   commandPicker,
+   commandQuery,
+   modelPicker,
+   PICKER_ID,
+   pickerEvent,
+   pickerKey,
+   setCommandQuery,
+   type Picker,
+   type PickerOutcome,
+   choicePicker,
+} from './picker.ts';
+import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
+import { OmoRpc, type UiResponse } from './rpc.ts';
+import {
+   applyEvent,
+   applySessionStats,
+   applyUiRequest,
+   emptyTranscript,
+   loadMessages,
+   modelRef,
+   notice,
+   type Dialog,
+   type MessageImage,
+} from './transcript.ts';
+import {
+   ATTACHMENT_PREFIX,
+   COMPOSER_ID,
+   DIALOG_EDITOR_ID,
+   DIALOG_ID,
+   INTERRUPT_ACTION,
+   MODEL_CHIP_ACTION,
+   SUBMIT_ACTION,
+   view,
+   type Draft,
+} from './view.ts';
+
+const FRAME_MS = 16;
+const UNDO_DEPTH = 100;
+
+const args = process.argv.slice(2);
+const command = process.env.OMO_TSP_COMMAND ?? 'omo';
+
+let onPastePacket: (packet: string) => void = () => {};
+const session = await connect({
+   app: 'omo',
+   version: pkg.version,
+   features: ['edit', 'undo', 'send'],
+   input: new PasteFilteredInput(process.stdin, packet => onPastePacket(packet)),
+   exitHooks: true,
+});
+
+if (!session) {
+   const child = spawn(command, args, { stdio: 'inherit' });
+   child.on('exit', code => process.exit(code ?? 1));
+   child.on('error', error => {
+      console.error(`omo-tsp: cannot start ${command}: ${error.message}`);
+      process.exit(127);
+   });
+} else {
+   // The published SDK (0.2.0) cannot send `chat: true`; Tern reads the `omp.session` role as a chat session.
+   const surface = session.open({ id: 'omo', mode: 'inline', role: 'omp.session', title: 'omo' });
+   const transcript = emptyTranscript();
+   const draft: Draft = { text: '', cursor: 0, images: [] };
+   const blobs = new Map<string, string>();
+   const blobOf = (image: MessageImage): string => {
+      let id = blobs.get(image.data);
+      if (id === undefined) {
+         id = session.blob(Buffer.from(image.data, 'base64'), image.mimeType);
+         blobs.set(image.data, id);
+      }
+      return id;
+   };
+   const history: string[] = [];
+   const undo = new Map<string, Editable[]>();
+   let picker: Picker | undefined;
+   let pickedThinking: string | undefined;
+   let commandPickerDismissed = false;
+   let commands: unknown;
+   let ready = false;
+   let exited = false;
+   let focused: string | null | undefined;
+   let title: string | undefined;
+   let timer: ReturnType<typeof setTimeout> | undefined;
+
+   const render = (): void => {
+      timer = undefined;
+      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf }));
+      const dialog = transcript.dialogs[0];
+      const focus =
+         picker && picker.kind !== 'command' ? null : dialog?.method === 'input' || dialog?.method === 'editor' ? DIALOG_EDITOR_ID : COMPOSER_ID;
+      if (focus !== focused) surface.focus((focused = focus));
+      if (transcript.title !== title) {
+         title = transcript.title;
+         process.stdout.write(`\x1b]2;${title ? `omo · ${title}` : 'omo'}\x07`);
+      }
+   };
+   const schedule = (): void => {
+      timer ??= setTimeout(render, FRAME_MS);
+   };
+   render();
+
+   const clipboard = new ClipboardPaste({
+      write: data => process.stdout.write(data),
+      text: text => {
+         const dialog = transcript.dialogs[0];
+         const id = dialog?.method === 'input' || dialog?.method === 'editor' ? DIALOG_EDITOR_ID : COMPOSER_ID;
+         const field = id === COMPOSER_ID ? draft : (dialog as Editable);
+         remember(id, field);
+         field.text = field.text.slice(0, field.cursor) + text + field.text.slice(field.cursor);
+         field.cursor += text.length;
+         schedule();
+      },
+      image: image => {
+         draft.images.push({ data: image.data, mimeType: image.mimeType });
+         schedule();
+      },
+      status: message => {
+         notice(transcript, message, 'warning');
+         schedule();
+      },
+   });
+   onPastePacket = packet => clipboard.handle(packet);
+   process.stdout.write(ENABLE_PASTE_EVENTS);
+
+   const report = (action: string) => (error: unknown) => {
+      notice(transcript, `${action} failed: ${(error as Error).message}`, 'error');
+      schedule();
+   };
+
+   execFile(command, ['--version'], (error, stdout) => {
+      const version = error ? undefined : /\d+\.\d+\.\d+/.exec(stdout)?.[0];
+      if (version) {
+         transcript.version = version;
+         schedule();
+      }
+   });
+
+   let rpc: OmoRpc | undefined;
+   try {
+      rpc = await OmoRpc.start(command, args, process.cwd());
+   } catch (error) {
+      exited = true;
+      notice(transcript, `Cannot start ${command}: ${(error as Error).message}. Press Enter to quit.`, 'error');
+      schedule();
+   }
+
+   if (rpc) {
+      const omo = rpc;
+      const refreshStats = (): void => {
+         omo.getSessionStats()
+            .then(stats => {
+               applySessionStats(transcript, stats);
+               schedule();
+            })
+            .catch(report('Reading session stats'));
+      };
+      omo.onEvent = event => {
+         if (event.type === 'extension_ui_request') {
+            if (applyUiRequest(transcript, event) === 'answer' && typeof event.id === 'string')
+               omo.respondUi({ id: event.id, cancelled: true });
+         } else {
+            applyEvent(transcript, event, Date.now());
+            if (event.type === 'agent_settled') refreshStats();
+         }
+         schedule();
+      };
+      omo.onExit = error => {
+         exited = true;
+         transcript.working = false;
+         const tail = omo.stderrTail.slice(-5).join('\n');
+         notice(transcript, `${error.message}${tail ? `\n${tail}` : ''}\nPress Enter to quit.`, 'error');
+         schedule();
+      };
+      try {
+         const state = (await omo.getState()) as { model?: unknown; thinkingLevel?: string; sessionName?: string; isStreaming?: boolean };
+         transcript.model = modelRef(state.model);
+         transcript.thinking = state.thinkingLevel;
+         transcript.title = state.sessionName;
+         transcript.working = state.isStreaming === true;
+         loadMessages(transcript, await omo.getMessages());
+         ready = true;
+         refreshStats();
+      } catch (error) {
+         report('Loading the session')(error);
+      }
+      schedule();
+   }
+
+   const fieldOf = (id: string): Editable | undefined => {
+      if (id === COMPOSER_ID) return draft;
+      const dialog = transcript.dialogs[0];
+      return id === DIALOG_EDITOR_ID && (dialog?.method === 'input' || dialog?.method === 'editor') ? dialog : undefined;
+   };
+
+   const remember = (id: string, snapshot: Editable): void => {
+      undo.set(id, [...(undo.get(id) ?? []), { text: snapshot.text, cursor: snapshot.cursor }].slice(-UNDO_DEPTH));
+   };
+
+   const edit = (id: string, field: Editable, key: Key): void => {
+      const before = { text: field.text, cursor: field.cursor };
+      editDraft(field, key);
+      if (field.text !== before.text) remember(id, before);
+   };
+
+   const answer = (dialog: Dialog, response: UiResponse): void => {
+      rpc?.respondUi(response);
+      transcript.dialogs.splice(transcript.dialogs.indexOf(dialog), 1);
+      undo.delete(DIALOG_EDITOR_ID);
+   };
+
+   const answerSelect = (dialog: Extract<Dialog, { method: 'select' }>): void =>
+      answer(dialog, { id: dialog.id, value: dialog.options[dialog.selected] ?? '' });
+
+   const dialogKey = (dialog: Dialog, key: Key): void => {
+      const cancel = (): void => answer(dialog, { id: dialog.id, cancelled: true });
+      if (key.name === 'escape' || (key.ctrl && key.name === 'c')) return cancel();
+      switch (dialog.method) {
+         case 'select': {
+            const digit = Number(key.text);
+            if (key.name === 'up') dialog.selected = Math.max(0, dialog.selected - 1);
+            else if (key.name === 'down') dialog.selected = Math.min(dialog.options.length - 1, dialog.selected + 1);
+            else if (Number.isInteger(digit) && digit >= 1 && digit <= dialog.options.length) dialog.selected = digit - 1;
+            else if (key.name === 'enter') answerSelect(dialog);
+            return;
+         }
+         case 'confirm':
+            if (key.name === 'enter' || key.text === 'y') answer(dialog, { id: dialog.id, confirmed: true });
+            else if (key.text === 'n') answer(dialog, { id: dialog.id, confirmed: false });
+            return;
+         case 'input':
+         case 'editor':
+            if (key.name === 'enter' && !key.shift && !key.alt) answer(dialog, { id: dialog.id, value: dialog.text });
+            else edit(DIALOG_EDITOR_ID, dialog, key);
+      }
+   };
+
+   const openModelPicker = async (): Promise<void> => {
+      if (!rpc || exited) return;
+      const [models, levels] = await Promise.all([rpc.getAvailableModels(), rpc.getThinkingLevels()]);
+      picker = modelPicker(models, transcript.model, levels, transcript.thinking);
+      pickedThinking = undefined;
+      schedule();
+   };
+
+   const syncCommandPicker = async (): Promise<void> => {
+      const query = commandQuery(draft.text);
+      if (query === undefined) commandPickerDismissed = false;
+      if (query === undefined || commandPickerDismissed || !rpc) {
+         if (picker?.kind === 'command') picker = undefined;
+         return;
+      }
+      if (picker?.kind === 'command') return setCommandQuery(picker, query);
+      if (picker) return;
+      commands ??= await rpc.getCommands();
+      const current = commandQuery(draft.text);
+      if (current !== undefined && !commandPickerDismissed && !picker) picker = commandPicker(commands, current);
+      schedule();
+   };
+
+   const pickerOutcome = (outcome: PickerOutcome): void => {
+      switch (outcome.type) {
+         case 'close':
+            if (picker?.kind === 'command') commandPickerDismissed = true;
+            picker = undefined;
+            return;
+         case 'model': {
+            picker = undefined;
+            transcript.model = outcome.model;
+            // omo restores the model's own thinking level on a switch, so a level picked alongside goes back on after.
+            const level = pickedThinking;
+            pickedThinking = undefined;
+            rpc
+               ?.setModel(outcome.model.provider, outcome.model.id)
+               .then(() => (level ? rpc?.setThinkingLevel(level) : undefined))
+               .catch(report('Switching the model'));
+            return;
+         }
+         case 'thinking':
+            transcript.thinking = outcome.level;
+            pickedThinking = outcome.level;
+            rpc?.setThinkingLevel(outcome.level).catch(report('Changing the thinking level'));
+            return;
+         case 'command':
+            picker = undefined;
+            commandPickerDismissed = true;
+            remember(COMPOSER_ID, draft);
+            draft.text = `/${outcome.name} `;
+            draft.cursor = draft.text.length;
+            return;
+         case 'run':
+            send(outcome.text);
+            return;
+         case 'none':
+            return;
+      }
+   };
+
+   const send = (text: string): boolean => {
+      const trimmed = text.trim();
+      if (exited || trimmed === '/exit' || trimmed === '/quit') return false;
+      const images = draft.images.map(image => ({ type: 'image' as const, ...image }));
+      if ((!trimmed && !images.length) || !rpc) return true;
+      if (trimmed) history.push(trimmed);
+      draft.text = '';
+      draft.cursor = 0;
+      draft.images = [];
+      undo.delete(COMPOSER_ID);
+      picker = undefined;
+      if (trimmed === '/model') {
+         openModelPicker().catch(report('Listing models'));
+         return true;
+      }
+      const choices = choicePicker(trimmed);
+      if (choices) {
+         picker = choices;
+         return true;
+      }
+      rpc.prompt(trimmed, transcript.working, images).catch(report('Sending the prompt'));
+      return true;
+   };
+
+   const interrupt = (): void => {
+      transcript.aborting = true;
+      rpc?.abort().catch(report('Interrupting'));
+   };
+
+   /** Applies one key; false when the session should end. */
+   const onKey = (key: Key): boolean => {
+      const dialog = transcript.dialogs[0];
+      if (dialog) {
+         dialogKey(dialog, key);
+         return true;
+      }
+      if (picker) {
+         const outcome = pickerKey(picker, key);
+         if (outcome !== 'unhandled') {
+            pickerOutcome(outcome);
+            return true;
+         }
+      }
+      if (key.ctrl && key.name === 'c') {
+         if (transcript.working) interrupt();
+         else if (draft.text) Object.assign(draft, { text: '', cursor: 0 });
+         else return false;
+      } else if (key.ctrl && key.name === 'd') {
+         if (!draft.text) return false;
+      } else if (key.ctrl && key.name === 'l') {
+         openModelPicker().catch(report('Listing models'));
+      } else if (key.name === 'escape') {
+         if (transcript.working) interrupt();
+      } else if (key.name === 'enter' && !key.shift && !key.alt) {
+         return send(draft.text);
+      } else if (key.name === 'up' && !draft.text && history.length) {
+         draft.text = history.at(-1) ?? '';
+         draft.cursor = draft.text.length;
+      } else {
+         edit(COMPOSER_ID, draft, key);
+      }
+      syncCommandPicker().catch(report('Listing commands'));
+      return true;
+   };
+
+   /** Applies one event; false when the session should end. */
+   const onEvent = (event: TspEvent): boolean => {
+      if (event.ev === 'edit') {
+         const field = fieldOf(event.id);
+         if (!field || event.len !== field.text.length) return true;
+         remember(event.id, field);
+         field.text = field.text.slice(0, event.from) + event.text + field.text.slice(event.to);
+         field.cursor = event.cursor;
+         if (field === draft) syncCommandPicker().catch(report('Listing commands'));
+         return true;
+      }
+      if (event.ev === 'undo') {
+         const field = fieldOf(event.id);
+         const previous = undo.get(event.id)?.pop();
+         if (field && previous) Object.assign(field, previous);
+         return true;
+      }
+      if (event.ev === 'send') return event.id === COMPOSER_ID ? send(event.text) : true;
+      if (event.ev === 'action' && event.act === MODEL_CHIP_ACTION) {
+         openModelPicker().catch(report('Listing models'));
+         return true;
+      }
+      if (event.ev === 'action' && event.act === SUBMIT_ACTION) return send(draft.text);
+      if (event.ev === 'action' && event.act === 'remove' && event.id.startsWith(ATTACHMENT_PREFIX)) {
+         draft.images.splice(Number(event.id.slice(ATTACHMENT_PREFIX.length)), 1);
+         return true;
+      }
+      if (event.ev === 'action' && event.act === INTERRUPT_ACTION) {
+         interrupt();
+         return true;
+      }
+      if (picker && 'id' in event && event.id === PICKER_ID) {
+         pickerOutcome(pickerEvent(picker, event as { ev: string; act?: string; item?: string; value?: unknown }));
+         return true;
+      }
+      const dialog = transcript.dialogs[0];
+      if (dialog?.method === 'select' && event.ev === 'change' && event.id === DIALOG_ID) {
+         const at = dialog.options.indexOf(String(event.value));
+         if (at >= 0) {
+            dialog.selected = at;
+            answerSelect(dialog);
+         }
+      } else if (dialog?.method === 'confirm' && event.ev === 'action' && (event.act === 'yes' || event.act === 'no')) {
+         answer(dialog, { id: dialog.id, confirmed: event.act === 'yes' });
+      }
+      return true;
+   };
+
+   for await (const input of session) {
+      if (!(input.type === 'key' ? onKey(input.key) : onEvent(input.event))) break;
+      schedule();
+   }
+
+   clearTimeout(timer);
+   process.stdout.write(DISABLE_PASTE_EVENTS);
+   rpc?.dispose();
+   await session.close();
+   process.exit(0);
+}

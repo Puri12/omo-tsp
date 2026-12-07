@@ -1,0 +1,256 @@
+import { describe, expect, test } from 'bun:test';
+import type { RpcEvent } from '../src/rpc.ts';
+import { applyEvent, applyUiRequest, emptyTranscript, loadMessages, type Transcript } from '../src/transcript.ts';
+
+const feed = (t: Transcript, events: object[], start = 1000): void => {
+   events.forEach((event, i) => applyEvent(t, event as RpcEvent, start + i * 100));
+};
+const ame = (assistantMessageEvent: object) => ({ type: 'message_update', assistantMessageEvent });
+
+describe('applyEvent', () => {
+   test('streams thinking and text into one reply and closes the thought with its duration', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } },
+         { type: 'message_start', message: { role: 'assistant', content: [] } },
+         ame({ type: 'thinking_start' }),
+         ame({ type: 'thinking_delta', delta: 'hmm' }),
+         ame({ type: 'thinking_end' }),
+         ame({ type: 'text_start' }),
+         ame({ type: 'text_delta', delta: 'DO' }),
+         ame({ type: 'text_delta', delta: 'NE' }),
+         ame({ type: 'text_end' }),
+         { type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } },
+      ]);
+      expect(t.blocks.map(b => b.kind)).toEqual(['prompt', 'reply']);
+      const reply = t.blocks[1];
+      if (reply?.kind !== 'reply') throw new Error('expected a reply');
+      expect(reply.parts).toEqual([
+         { type: 'thought', text: 'hmm', live: false, at: 1200, took: 200 },
+         { type: 'text', text: 'DONE', live: false },
+      ]);
+   });
+
+   test('follows a tool call from the streamed call to its result and drops the empty reply around it', () => {
+      const t = emptyTranscript();
+      const call = { type: 'toolCall', id: 'tc1', name: 'bash', arguments: { command: 'echo hi' } };
+      feed(t, [
+         { type: 'message_start', message: { role: 'assistant', content: [] } },
+         ame({ type: 'toolcall_start', contentIndex: 0, partial: { content: [{ ...call, arguments: {} }] } }),
+         ame({ type: 'toolcall_end', contentIndex: 0, toolCall: call }),
+         { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse' } },
+         { type: 'tool_execution_start', toolCallId: 'tc1', toolName: 'bash', args: call.arguments },
+         { type: 'tool_execution_update', toolCallId: 'tc1', partialResult: { content: [{ type: 'text', text: 'h' }] } },
+         {
+            type: 'tool_execution_end',
+            toolCallId: 'tc1',
+            isError: false,
+            result: { content: [{ type: 'text', text: 'hi' }, { type: 'text', text: '<system-reminder>\nmodel only\n</system-reminder>' }] },
+         },
+      ]);
+      expect(t.blocks).toEqual([
+         { kind: 'tool', id: 'tc1', name: 'bash', args: { command: 'echo hi' }, status: 'done', output: 'hi', details: undefined, at: 1400, took: 200 },
+      ]);
+   });
+
+   test('marks unfinished tools cancelled and an aborted reply interrupted when the run settles', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'agent_start' },
+         { type: 'message_start', message: { role: 'assistant', content: [] } },
+         ame({ type: 'text_delta', delta: 'partial' }),
+         { type: 'message_end', message: { role: 'assistant', stopReason: 'aborted' } },
+         { type: 'tool_execution_start', toolCallId: 'tc9', toolName: 'read', args: { path: 'a.ts' } },
+         { type: 'agent_settled' },
+      ]);
+      expect(t.working).toBe(false);
+      expect(t.blocks.map(b => (b.kind === 'reply' ? `reply:${b.interrupted}` : b.kind === 'tool' ? `tool:${b.status}` : b.kind))).toEqual([
+         'reply:true',
+         'tool:cancelled',
+      ]);
+   });
+
+   test('sums a turn\'s usage over its messages and hangs it under the last reply when the run settles', () => {
+      const t = emptyTranscript();
+      const usage = (input: number, output: number, cost: number) => ({ input, output, cacheRead: 1000, cost: { total: cost } });
+      feed(t, [
+         { type: 'agent_start' },
+         { type: 'message_start', message: { role: 'assistant', content: [] } },
+         ame({ type: 'text_delta', delta: 'checking' }),
+         { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', usage: usage(100, 20, 0.1) } },
+         { type: 'message_start', message: { role: 'assistant', content: [] } },
+         ame({ type: 'text_delta', delta: 'DONE' }),
+         { type: 'message_end', message: { role: 'assistant', stopReason: 'stop', usage: usage(300, 5, 0.2) } },
+         { type: 'agent_settled' },
+      ]);
+      const replies = t.blocks.filter(b => b.kind === 'reply');
+      expect(replies.map(r => (r.kind === 'reply' ? r.usage : undefined))).toEqual([
+         undefined,
+         { elapsedMs: 700, input: 2400, output: 25, cost: 0.30000000000000004 },
+      ]);
+      expect(t.turn).toBeUndefined();
+   });
+
+   test('a tool the person interrupted ends cancelled, not failed', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'agent_start' },
+         { type: 'tool_execution_start', toolCallId: 'x1', toolName: 'eval', args: {} },
+      ]);
+      t.aborting = true;
+      feed(t, [
+         { type: 'tool_execution_end', toolCallId: 'x1', isError: true, result: { content: [{ type: 'text', text: 'Tool execution aborted' }] } },
+         { type: 'agent_settled' },
+      ]);
+      expect(t.blocks[0]).toMatchObject({ kind: 'tool', status: 'cancelled' });
+      expect(t.aborting).toBe(false);
+   });
+
+   test('reads the todo list from senpi todo-state entries', () => {
+      const t = emptyTranscript();
+      applyEvent(
+         t,
+         {
+            type: 'entry_appended',
+            entry: {
+               type: 'custom',
+               customType: 'senpi.todo-state',
+               data: {
+                  schema: 'v2',
+                  phases: [
+                     {
+                        name: 'P',
+                        tasks: [
+                           { content: 'a', status: 'completed' },
+                           { content: 'b', status: 'in_progress' },
+                           { content: 'c', status: 'abandoned' },
+                           { content: 'd', status: 'pending' },
+                        ],
+                     },
+                  ],
+               },
+            },
+         },
+         0
+      );
+      expect(t.todo).toEqual([
+         {
+            name: 'P',
+            items: [
+               { text: 'a', status: 'done' },
+               { text: 'b', status: 'active' },
+               { text: 'c', status: 'dropped' },
+               { text: 'd', status: 'pending' },
+            ],
+         },
+      ]);
+   });
+});
+
+describe('subagents', () => {
+   test('a background task starts as a running agent and completes from its wake message', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'k1', toolName: 'task', args: { category: 'quick', prompt: 'run it', task_summary: 'Run it' } },
+         {
+            type: 'tool_execution_end',
+            toolCallId: 'k1',
+            isError: false,
+            result: {
+               content: [{ type: 'text', text: 'Started task' }],
+               details: { task_id: 'st_1', status: 'running', task_summary: 'Run it', category: 'quick', resolved_model: { display: 'Haiku' } },
+            },
+         },
+      ]);
+      const run = t.blocks[0];
+      if (run?.kind !== 'tool') throw new Error('expected the task tool');
+      expect(run.agent).toEqual({ taskId: 'st_1', summary: 'Run it', status: 'running', category: 'quick', model: 'Haiku' });
+
+      applyEvent(
+         t,
+         {
+            type: 'message_start',
+            message: {
+               role: 'custom',
+               customType: 'omo-senpi:wake',
+               details: {
+                  producerDetails: [
+                     {
+                        customType: 'senpi-task.completion',
+                        details: [
+                           {
+                              task_id: 'st_1',
+                              status: 'completed',
+                              duration_ms: 7488,
+                              final_response: 'sub-ok',
+                              resolved_model: { display: 'Claude Haiku' },
+                              run_stats: { tool_calls: 5, total_tokens: 103757 },
+                           },
+                        ],
+                     },
+                  ],
+               },
+            },
+         },
+         5000
+      );
+      expect(run.agent).toEqual({
+         taskId: 'st_1',
+         summary: 'Run it',
+         status: 'done',
+         category: 'quick',
+         model: 'Claude Haiku',
+         tools: 5,
+         tokens: 103757,
+         took: 7488,
+         result: 'sub-ok',
+      });
+   });
+});
+
+describe('applyUiRequest', () => {
+   const ui = (fields: object): RpcEvent => ({ type: 'extension_ui_request', id: 'u1', ...fields });
+
+   test('keeps status text without its colors and removes a cleared status', () => {
+      const t = emptyTranscript();
+      expect(applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni', statusText: '\u001b[1m AUTO \u001b[22m' }))).toBe('none');
+      expect(t.status.get('eni')).toBe('AUTO');
+      applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni', statusText: ' \u{1F512} \u2590 AUTO \u258C claude \u00a0\u00a0\u00a0\u200b' }));
+      expect(t.status.get('eni')).toBe('\u{1F512} \u2590 AUTO \u258C claude');
+      applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni' }));
+      expect(t.status.has('eni')).toBe(false);
+   });
+
+   test('opens a dialog for questions and asks the caller to answer what it cannot show', () => {
+      const t = emptyTranscript();
+      expect(applyUiRequest(t, ui({ method: 'select', title: 'Pick', options: ['x', 'y'] }))).toBe('none');
+      expect(t.dialogs).toEqual([{ id: 'u1', method: 'select', title: 'Pick', options: ['x', 'y'], selected: 0 }]);
+      expect(applyUiRequest(t, ui({ method: 'select', title: 'Empty', options: [] }))).toBe('answer');
+      expect(applyUiRequest(t, ui({ method: 'somethingNew' }))).toBe('answer');
+   });
+});
+
+describe('loadMessages', () => {
+   test('rebuilds prompts, replies and finished tools from get_messages', () => {
+      const t = emptyTranscript();
+      loadMessages(t, {
+         messages: [
+            { role: 'custom', customType: 'environment-context', content: 'ignored' },
+            { role: 'user', content: [{ type: 'text', text: 'run it' }] },
+            { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'todo', arguments: { op: 'done' } }] },
+            {
+               role: 'toolResult',
+               toolCallId: 't1',
+               toolName: 'todo',
+               isError: false,
+               content: [{ type: 'text', text: 'ok' }],
+               details: { phases: [{ name: 'P', tasks: [{ content: 'a', status: 'completed' }] }] },
+            },
+            { role: 'assistant', content: [{ type: 'text', text: 'DONE' }], stopReason: 'stop' },
+         ],
+      });
+      expect(t.blocks.map(b => b.kind)).toEqual(['prompt', 'tool', 'reply']);
+      expect(t.blocks[1]).toMatchObject({ kind: 'tool', status: 'done', output: 'ok' });
+      expect(t.todo).toEqual([{ name: 'P', items: [{ text: 'a', status: 'done' }] }]);
+   });
+});

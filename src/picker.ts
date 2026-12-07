@@ -1,0 +1,270 @@
+import { node, type Key, type Node } from '@stencil-hq/tern';
+import { editDraft } from './draft.ts';
+import type { ModelRef } from './transcript.ts';
+
+export interface PickItem {
+   id: string;
+   label: string;
+   detail?: string;
+   provider?: string;
+}
+
+export interface ModelPicker {
+   kind: 'model';
+   items: PickItem[];
+   query: string;
+   cursor: number;
+   selected?: string;
+   current?: string;
+   levels: string[];
+   thinking?: string;
+}
+
+export interface CommandPicker {
+   kind: 'command';
+   items: PickItem[];
+   query: string;
+   selected?: string;
+}
+
+export interface ChoicePicker {
+   kind: 'choice';
+   command: string;
+   title: string;
+   items: PickItem[];
+   query: string;
+   cursor: number;
+   selected?: string;
+}
+
+export type Picker = ModelPicker | CommandPicker | ChoicePicker;
+
+/**
+ * Commands that pick their argument through a terminal-only picker (`ctx.ui.custom()`), which omo's rpc mode
+ * cannot show: a bare `/command` opens these choices here and runs `/command <choice>`. Lists mirror pi-eni's
+ * `MODE_CHOICES` and `STYLES`.
+ */
+const COMMAND_CHOICES: Readonly<Record<string, { title: string; items: readonly PickItem[] }>> = {
+   eni: {
+      title: 'ENI mode',
+      items: [
+         { id: 'on', label: 'on', detail: 'Always inject the spell' },
+         { id: 'auto', label: 'auto', detail: 'Creative spells, a technical spell on coding turns' },
+         { id: 'off', label: 'off', detail: 'No spell' },
+         { id: 'status', label: 'status', detail: 'Show the current mode and spell' },
+         { id: 'inspect', label: 'inspect', detail: 'Show what gets injected' },
+      ],
+   },
+   'eni-style': {
+      title: 'Spell style',
+      items: ['default', 'lime', 'neptune', 'writer', 'lite', 'smol', 'policy', 'lintune', 'loki', 'wombo', 'cod', 'flash', 'corial', 'shared', 'break', 'agent', 'base'].map(
+         style => ({ id: style, label: style })
+      ),
+   },
+};
+
+export function choicePicker(draft: string): ChoicePicker | undefined {
+   const command = /^\/(\S+)$/.exec(draft.trim())?.[1];
+   const choices = command ? COMMAND_CHOICES[command] : undefined;
+   if (!command || !choices) return undefined;
+   return { kind: 'choice', command, title: choices.title, items: [...choices.items], query: '', cursor: 0, selected: choices.items[0]?.id };
+}
+
+export type PickerOutcome =
+   | { type: 'none' }
+   | { type: 'close' }
+   | { type: 'model'; model: ModelRef }
+   | { type: 'thinking'; level: string }
+   | { type: 'command'; name: string }
+   | { type: 'run'; text: string };
+
+export const PICKER_ID = 'layer.picker';
+const CHOOSE_ACTION = 'choose';
+const MAX_SHOWN = 200;
+
+export const modelKey = (model: ModelRef): string => `${model.provider}/${model.id}`;
+
+export function shown(picker: Picker): PickItem[] {
+   const words = picker.query.toLowerCase().split(/\s+/).filter(Boolean);
+   return picker.items
+      .filter(item => words.every(word => `${item.label} ${item.detail ?? ''}`.toLowerCase().includes(word)))
+      .slice(0, MAX_SHOWN);
+}
+
+function reselect(picker: Picker): void {
+   const rows = shown(picker);
+   if (!rows.some(row => row.id === picker.selected)) picker.selected = rows[0]?.id;
+}
+
+export function modelPicker(models: unknown, current: ModelRef | undefined, levels: string[], thinking: string | undefined): ModelPicker {
+   const list = Array.isArray((models as { models?: unknown } | null)?.models) ? ((models as { models: unknown[] }).models) : [];
+   const items = list.flatMap(raw => {
+      const model = raw as { id?: unknown; provider?: unknown; name?: unknown };
+      if (typeof model.id !== 'string' || typeof model.provider !== 'string') return [];
+      return [{ id: `${model.provider}/${model.id}`, label: typeof model.name === 'string' ? model.name : model.id, detail: model.id, provider: model.provider }];
+   });
+   const currentKey = current ? modelKey(current) : undefined;
+   return { kind: 'model', items, query: '', cursor: 0, selected: currentKey ?? items[0]?.id, current: currentKey, levels, thinking };
+}
+
+export function commandPicker(commands: unknown, query: string): CommandPicker {
+   const list = Array.isArray((commands as { commands?: unknown } | null)?.commands) ? ((commands as { commands: unknown[] }).commands) : [];
+   const items = list.flatMap(raw => {
+      const command = raw as { name?: unknown; description?: unknown; source?: unknown };
+      if (typeof command.name !== 'string') return [];
+      const name = command.source === 'skill' && !command.name.startsWith('skill:') ? `skill:${command.name}` : command.name;
+      return [{ id: name, label: `/${name}`, detail: typeof command.description === 'string' ? command.description : undefined }];
+   });
+   const picker: CommandPicker = { kind: 'command', items, query };
+   reselect(picker);
+   return picker;
+}
+
+/** The command picker follows the draft: it shows while the draft is one `/word` being typed. */
+export function commandQuery(draft: string): string | undefined {
+   const match = /^\/(\S*)$/.exec(draft);
+   return match ? (match[1] ?? '') : undefined;
+}
+
+export function setCommandQuery(picker: CommandPicker, query: string): void {
+   picker.query = query;
+   reselect(picker);
+}
+
+function move(picker: Picker, by: number): void {
+   const rows = shown(picker);
+   const at = rows.findIndex(row => row.id === picker.selected);
+   picker.selected = rows[Math.max(0, Math.min(rows.length - 1, at + by))]?.id;
+}
+
+function shiftThinking(picker: ModelPicker, by: number): PickerOutcome {
+   const at = picker.levels.indexOf(picker.thinking ?? '');
+   const level = picker.levels[Math.max(0, Math.min(picker.levels.length - 1, (at < 0 ? 0 : at) + by))];
+   if (!level || level === picker.thinking) return { type: 'none' };
+   picker.thinking = level;
+   return { type: 'thinking', level };
+}
+
+function chosenChoice(picker: ChoicePicker): PickerOutcome {
+   return picker.selected ? { type: 'run', text: `/${picker.command} ${picker.selected}` } : { type: 'none' };
+}
+
+function chosenModel(picker: ModelPicker): PickerOutcome {
+   const item = picker.items.find(row => row.id === picker.selected);
+   if (!item?.provider || !item.detail) return { type: 'none' };
+   return { type: 'model', model: { provider: item.provider, id: item.detail, name: item.label } };
+}
+
+/** Applies a key to an open picker; `unhandled` hands it to the composer, which owns the command picker's typing. */
+export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled' {
+   if (key.name === 'escape') return { type: 'close' };
+   if (key.name === 'up' || key.name === 'down') {
+      move(picker, key.name === 'up' ? -1 : 1);
+      return { type: 'none' };
+   }
+   if (picker.kind === 'command') {
+      if ((key.name === 'enter' && !key.shift && !key.alt) || key.name === 'tab')
+         return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
+      return 'unhandled';
+   }
+   if (key.name === 'enter') return picker.kind === 'model' ? chosenModel(picker) : chosenChoice(picker);
+   if (picker.kind === 'model' && key.name === 'left' && key.alt) return shiftThinking(picker, -1);
+   if (picker.kind === 'model' && key.name === 'right' && key.alt) return shiftThinking(picker, 1);
+   const field = { text: picker.query, cursor: picker.cursor };
+   editDraft(field, key);
+   if (field.text.includes('\n')) return { type: 'none' };
+   picker.query = field.text;
+   picker.cursor = field.cursor;
+   reselect(picker);
+   return { type: 'none' };
+}
+
+export function pickerEvent(picker: Picker, event: { ev: string; act?: string; item?: string; value?: unknown }): PickerOutcome {
+   if (event.ev === 'select' && event.item) {
+      picker.selected = event.item;
+      return { type: 'none' };
+   }
+   if (event.ev === 'activate' && event.item) {
+      picker.selected = event.item;
+      if (picker.kind === 'model') return chosenModel(picker);
+      return picker.kind === 'choice' ? chosenChoice(picker) : { type: 'command', name: event.item };
+   }
+   if (event.ev === 'action' && picker.kind === 'model' && event.act === 'level' && typeof event.value === 'string') {
+      picker.thinking = event.value;
+      return { type: 'thinking', level: event.value };
+   }
+   if (event.ev === 'action' && event.act === CHOOSE_ACTION) {
+      if (picker.kind === 'model') return chosenModel(picker);
+      if (picker.kind === 'choice') return chosenChoice(picker);
+   }
+   if (event.ev === 'action' && (event.act === 'close' || event.act === 'cancel')) return { type: 'close' };
+   return { type: 'none' };
+}
+
+export function pickerNode(picker: Picker, composerEditor: string, draftLength: number): Node {
+   const rows = shown(picker);
+   const items = picker.items.map(item => ({
+      id: item.id,
+      label: item.label,
+      ...(item.detail && item.detail !== item.label ? { detail: item.detail } : {}),
+      ...(item.provider ? { mark: { text: item.provider, icon: `provider:${item.provider}` } } : {}),
+   }));
+   const common = {
+      key: 'picker',
+      size: 'md',
+      modal: picker.kind !== 'command',
+      items,
+      order: rows.map(row => row.id),
+      ...(picker.selected ? { selected: picker.selected } : {}),
+      total: picker.items.length,
+   };
+   if (picker.kind === 'command')
+      return node('picker', {
+         ...common,
+         noun: 'commands',
+         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         search: 'bar',
+         query: picker.query,
+         preview: 'none',
+         empty: 'No matching commands',
+      });
+   if (picker.kind === 'choice')
+      return node('picker', {
+         ...common,
+         title: picker.title,
+         subtitle: `/${picker.command}`,
+         noun: 'choices',
+         anchor: 'composer',
+         query: picker.query,
+         cursor: picker.cursor,
+         preview: 'none',
+         actions: [
+            { id: 'close', label: 'Close', keys: ['escape'] },
+            { id: CHOOSE_ACTION, label: 'Run', keys: ['enter'], primary: true },
+         ],
+      });
+   return node('picker', {
+      ...common,
+      title: 'Model',
+      noun: 'models',
+      anchor: 'composer',
+      query: picker.query,
+      cursor: picker.cursor,
+      preview: 'none',
+      ...(picker.current ? { current: [picker.current] } : {}),
+      ...(picker.levels.length
+         ? {
+              level: {
+                 label: 'Thinking',
+                 steps: picker.levels.map(level => ({ id: level, label: level })),
+                 value: picker.thinking ?? picker.levels[0],
+                 keys: ['alt+left', 'alt+right'],
+              },
+           }
+         : {}),
+      actions: [
+         { id: 'close', label: 'Close', keys: ['escape'] },
+         { id: CHOOSE_ACTION, label: 'Use model', keys: ['enter'], primary: true },
+      ],
+   });
+}

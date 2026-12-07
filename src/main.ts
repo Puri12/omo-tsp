@@ -23,6 +23,7 @@ import {
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions } from './sessions.ts';
+import { argumentChoices, extensionCommand } from './arguments.ts';
 import { HOTKEYS, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -524,17 +525,37 @@ if (!session) {
             .finally(schedule);
          return true;
       }
-      const choices = choicePicker(trimmed);
-      if (choices) {
-         picker = choices;
-         return true;
-      }
       const shell = /^(!!?)\s*([\s\S]+)$/.exec(trimmed);
       if (shell) {
          runShell(shell[2] ?? '', shell[1] === '!!');
          return true;
       }
       const delivery = !transcript.working ? 'now' : later ? 'followUp' : 'steer';
+      const bare = images.length ? undefined : /^\/(\S+)$/.exec(trimmed)?.[1];
+      if (bare) {
+         offerArguments(bare)
+            .then(offered => offered || deliver(trimmed, delivery, images))
+            .catch(report(`Listing the arguments of /${bare}`));
+         return true;
+      }
+      deliver(trimmed, delivery, images);
+      return true;
+   };
+
+   /** Opens the argument list an installed extension offers for a bare `/command`; false when it offers none. */
+   const offerArguments = async (name: string): Promise<boolean> => {
+      if (!rpc) return false;
+      commands ??= await rpc.getCommands();
+      const command = extensionCommand(commands, name);
+      const items = command ? await argumentChoices(command) : [];
+      if (!items.length) return false;
+      picker = choicePicker(name, command?.description ?? `/${name}`, items);
+      schedule();
+      return true;
+   };
+
+   const deliver = (trimmed: string, delivery: Parameters<OmoRpc['prompt']>[1], images: Parameters<OmoRpc['prompt']>[2]): void => {
+      if (!rpc) return;
       rpc.prompt(trimmed, delivery, images)
          .then(() => {
             // An extension command that showed nothing most likely opened a terminal-only screen (`ctx.ui.custom()`),
@@ -545,7 +566,6 @@ if (!session) {
             schedule();
          })
          .catch(report('Sending the prompt'));
-      return true;
    };
 
    /** Takes every queued message back into the composer, ahead of what is already there, as omo's TUI does. */

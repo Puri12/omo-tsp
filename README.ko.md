@@ -41,7 +41,7 @@ Roadmap: [ROADMAP.md](ROADMAP.md)
 | retry·compaction·extension error | transcript의 상태 notice |
 | 모델과 thinking level | provider logo와 thinking slider가 있는 model picker |
 | omo slash command와 skill | 입력 중 나타나는 `/` picker |
-| `/eni`, `/eni-style` picker | 선택 picker 후 `/command <choice>` 실행 |
+| 플러그인 명령의 터미널 전용 인자 picker(`/eni`, `/eni-style` 등) | 플러그인의 `getArgumentCompletions`로 채운 선택 picker, 고르면 `/command <choice>` 실행 |
 | 붙여넣은 이미지 | composer attachment pill과 prompt thumbnail |
 | pi-eni status pill (`▐ AUTO ▌`) | composer bar의 상태 chip |
 
@@ -98,7 +98,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | `/` 명령과 skill | 지원 | 입력 맨 앞의 `/`는 명령 목록, 문장 중간의 `/`는 skill 목록을 열고 `$skill:이름`으로 넣음(omo가 skill로 펼침) | 알려진 문제 없음 |
 | 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령, `!명령` 지원 | `@` 파일 검색, Tab 경로 완성 |
 | 대기 메시지 | 지원 | omo 작업 중 Enter는 steer, Alt+Enter는 follow-up 대기. 대기 메시지는 입력창 위에 표시되고 ×로 지움. Alt+↑나 중단 시 입력창으로 돌아옴 | 대기 메시지 직접 고치기 |
-| pi 플러그인 화면 | 부분 지원 | `/eni`, `/eni-style`만 하드코딩된 선택 picker로 표시. 아무것도 보여주지 않는 확장 명령은 "omo 터미널 화면이 필요할 수 있음" 안내 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음, 다른 플러그인 선택지는 자동으로 알 수 없음 |
+| pi 플러그인 화면 | 부분 지원 | 인자 없이 보낸 플러그인 명령은 플러그인이 직접 제공하는 인자 목록(`getArgumentCompletions`, 짧게 뜨는 보조 프로세스로 읽음)을 열음. 아무것도 보여주지 않는 확장 명령은 "omo 터미널 화면이 필요할 수 있음" 안내 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음 |
 
 ## 진행 현황
 
@@ -117,7 +117,8 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: `!명령`, `!!명령`
 - 완료: 문장 중간 `/` 명령과 `$skill:이름`
 - 잔여: 입력창 부가 기능(`@` 파일 검색, Tab 경로 완성)
-- 잔여: 하드코딩된 `/eni` 외의 pi 플러그인 화면 지원
+- 완료: 플러그인 인자 목록을 플러그인에서 직접 읽기
+- 잔여: `ctx.ui.custom()`으로 그리는 플러그인 화면
 - 잔여: Tern·셸 연동 항목
 
 모델 token을 사용하지 않는 fixture 실행법과 시나리오 목록은 [ROADMAP.md](ROADMAP.md)를 참고하세요.
@@ -173,6 +174,8 @@ bun run typecheck
 | `src/view.ts` | transcript/composer block을 TSP node로 변환 |
 | `src/diff.ts` | edit·write 요약과 diff 변환 |
 | `src/picker.ts` | command·model·thinking·choice picker |
+| `src/commands.ts` | rpc로 실행하는 omo TUI 명령 |
+| `src/arguments.ts`, `src/completion-host.ts` | 짧게 뜨는 Bun 프로세스에서 읽는 플러그인 인자 목록 |
 | `src/paste.ts` | 이미지 paste와 attachment 처리 |
 | `test/` | transcript·view·picker·diff·paste 테스트 |
 | `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `errors`, `stream`, `lifecycle` 시나리오 |

@@ -131,10 +131,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      `/share`, `/keybindings`는 "원래 omo에서 실행" 안내 notice 띄우기
    - [x] `/help`는 omo-tsp 단축키·명령 도움말(`/hotkeys`)로 대체
 2. **pi 플러그인 화면 전체 지원**
-   - 지금은 `/eni`와 `/eni-style`만 `src/picker.ts`의 `COMMAND_CHOICES`에 선택지를 직접 적어 두고, 고르면
-     `/명령 <선택>`을 보내는 우회 방식. 새 플러그인이나 pi-eni가 선택지를 바꾸면 따라가지 못함
-   - [ ] 플러그인이 제공하는 명령 인자 목록을 읽어 선택지 만들기(하드코딩 제거). omo rpc에 인자 자동완성
-     명령이 없어 omo 쪽 지원 또는 플러그인 설정 파일을 읽는 방식 검토 필요
+   - [x] 플러그인이 제공하는 명령 인자 목록을 읽어 선택지 만들기(하드코딩 제거). omo rpc에는 인자 자동완성 명령이
+     없어서, 인자 없이 보낸 플러그인 명령(`get_commands`의 user·project scope 파일)은 `src/completion-host.ts`가
+     그 플러그인을 짧게 뜨는 별도 Bun 프로세스에서 불러 해당 명령의 `getArgumentCompletions`만 실행합니다. omo 바이너리
+     안에만 있는 `@earendil-works/*` 패키지는 빈 모듈로 대신합니다. 목록 끝에는 인자 없이 실행하는 행이 항상 있습니다.
+     실제 omo QA: `/eni`, `/eni-style`(lime 적용 후 default 복원), `/eni-import` 목록, `/todo`는 그대로 omo로 전달
    - [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서 원래
      omo TUI로 그 명령만 여는 fallback
 3. **여러 subagent·foreground subagent 확인**

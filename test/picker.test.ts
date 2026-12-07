@@ -59,14 +59,18 @@ describe('command picker', () => {
 });
 
 describe('choice picker', () => {
-   test('a bare command whose choices need a terminal picker runs the picked argument', () => {
-      expect(choicePicker('/eni auto')).toBeUndefined();
-      expect(choicePicker('/todo')).toBeUndefined();
-      const picker = choicePicker('/eni');
-      if (!picker) throw new Error('expected a choice picker');
+   test('runs the picked argument, or the bare command from its own row', () => {
+      const picker = choicePicker('eni', 'pi-eni: on, off, or auto', [
+         { id: 'on', label: 'on' },
+         { id: 'auto', label: 'auto' },
+      ]);
+      expect(picker.items.map(item => item.label)).toEqual(['on', 'auto', '/eni']);
       for (const ch of 'au') pickerKey(picker, key(ch, { text: ch }));
       expect(shown(picker).map(item => item.id)).toEqual(['auto']);
       expect(pickerKey(picker, key('enter'))).toEqual({ type: 'run', text: '/eni auto' });
+      const bare = choicePicker('eni', 'ENI', [{ id: 'on', label: 'on' }]);
+      pickerKey(bare, key('down'));
+      expect(pickerKey(bare, key('enter'))).toEqual({ type: 'run', text: '/eni' });
    });
 });
 

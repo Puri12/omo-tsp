@@ -41,7 +41,7 @@ primitives instead of being flattened into text.
 | notices, retries, compaction, extension errors | warning and error notices in the transcript |
 | models and thinking levels | a model `picker` with provider logos and a thinking slider |
 | omo's slash commands and skills | a `/` `picker` at the caret |
-| terminal-only pickers (`/eni`, `/eni-style` from pi-eni) | a choice `picker`; the pick runs `/command <choice>` |
+| a plugin command's terminal-only argument picker (`/eni`, `/eni-style` from pi-eni) | a choice `picker` filled from the plugin's own `getArgumentCompletions`; the pick runs `/command <choice>` |
 | pasted images | `attachment` pills in the composer and thumbnails in the prompt |
 | pi-eni's status pill (`▐ AUTO ▌`) | a toned chip in the composer bar |
 
@@ -101,7 +101,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
 | Composer extras | Not supported | Plain text, paste, `/` commands and `!command` | `@` file search, Tab path completion |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
-| pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker; an extension command that shows nothing gets a notice that it may need omo's terminal screen | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
+| pi plugin screens | Partial | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); an extension command that shows nothing gets a notice that it may need omo's terminal screen | Screens a plugin draws with `ctx.ui.custom()` never reach rpc |
 
 ## Progress
 
@@ -120,7 +120,8 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: `!command` and `!!command`
 - Complete: `/` commands and `$skill:name` mid-sentence
 - Remaining: composer extras (`@` file search, Tab path completion)
-- Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
+- Complete: plugin argument lists read from the plugin itself
+- Remaining: plugin screens drawn with `ctx.ui.custom()`
 - Remaining: Tern/shell integration items
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
@@ -199,6 +200,8 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/view.ts` | transcript/composer blocks mapped to TSP nodes |
 | `src/diff.ts` | edit and write summaries |
 | `src/picker.ts` | command, model, thinking and choice pickers |
+| `src/commands.ts` | omo TUI commands run through rpc |
+| `src/arguments.ts`, `src/completion-host.ts` | plugin argument lists, read in a short-lived Bun process |
 | `src/paste.ts` | pasted image data and attachment handling |
 | `test/` | deterministic transcript, view, picker, diff and paste coverage |
 | `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `errors`, `stream` and `lifecycle` event scenarios |

@@ -94,35 +94,16 @@ export const TUI_ONLY_COMMANDS: readonly string[] = [
    'login', 'logout', 'settings', 'scoped-models', 'reload', 'changelog', 'import', 'share', 'keybindings',
 ];
 
-/**
- * Commands that pick their argument through a terminal-only picker (`ctx.ui.custom()`), which omo's rpc mode
- * cannot show: a bare `/command` opens these choices here and runs `/command <choice>`. Lists mirror pi-eni's
- * `MODE_CHOICES` and `STYLES`.
- */
-const COMMAND_CHOICES: Readonly<Record<string, { title: string; items: readonly PickItem[] }>> = {
-   eni: {
-      title: 'ENI mode',
-      items: [
-         { id: 'on', label: 'on', detail: 'Always inject the spell' },
-         { id: 'auto', label: 'auto', detail: 'Creative spells, a technical spell on coding turns' },
-         { id: 'off', label: 'off', detail: 'No spell' },
-         { id: 'status', label: 'status', detail: 'Show the current mode and spell' },
-         { id: 'inspect', label: 'inspect', detail: 'Show what gets injected' },
-      ],
-   },
-   'eni-style': {
-      title: 'Spell style',
-      items: ['default', 'lime', 'neptune', 'writer', 'lite', 'smol', 'policy', 'lintune', 'loki', 'wombo', 'cod', 'flash', 'corial', 'shared', 'break', 'agent', 'base'].map(
-         style => ({ id: style, label: style })
-      ),
-   },
-};
+/** The choice row that runs the command with no argument, as typed. */
+export const NO_ARGUMENT = 'omo-tsp:no-argument';
 
-export function choicePicker(draft: string): ChoicePicker | undefined {
-   const command = /^\/(\S+)$/.exec(draft.trim())?.[1];
-   const choices = command ? COMMAND_CHOICES[command] : undefined;
-   if (!command || !choices) return undefined;
-   return { kind: 'choice', command, title: choices.title, items: [...choices.items], query: '', cursor: 0, selected: choices.items[0]?.id };
+/**
+ * The arguments an extension offers for a bare `/command`: its own argument picker is a terminal screen
+ * (`ctx.ui.custom()`) that omo's rpc mode cannot draw, so the choice runs `/command <choice>` instead.
+ */
+export function choicePicker(command: string, title: string, items: readonly PickItem[]): ChoicePicker {
+   const rows = [...items, { id: NO_ARGUMENT, label: `/${command}`, detail: 'Run without an argument' }];
+   return { kind: 'choice', command, title, items: rows, query: '', cursor: 0, selected: rows[0]?.id };
 }
 
 export type PickerOutcome =
@@ -255,7 +236,8 @@ function shiftThinking(picker: ModelPicker, by: number): PickerOutcome {
 }
 
 function chosenChoice(picker: ChoicePicker): PickerOutcome {
-   return picker.selected ? { type: 'run', text: `/${picker.command} ${picker.selected}` } : { type: 'none' };
+   if (!picker.selected) return { type: 'none' };
+   return { type: 'run', text: picker.selected === NO_ARGUMENT ? `/${picker.command}` : `/${picker.command} ${picker.selected}` };
 }
 
 function chosenModel(picker: ModelPicker): PickerOutcome {

@@ -228,6 +228,18 @@ describe('applyUiRequest', () => {
       expect(applyUiRequest(t, ui({ method: 'select', title: 'Empty', options: [] }))).toBe('answer');
       expect(applyUiRequest(t, ui({ method: 'somethingNew' }))).toBe('answer');
    });
+
+   test('stores widgets, editor text and subagent cost from fire-and-forget UI requests', () => {
+      const t = emptyTranscript();
+      applyUiRequest(t, ui({ method: 'setWidget', widgetKey: 'plan', widgetLines: ['Plan ready', '2 steps'], widgetPlacement: 'belowEditor', widgetActions: [{ label: 'Run', command: '/plan run' }] }));
+      applyUiRequest(t, ui({ method: 'set_editor_text', text: '/plan run' }));
+      applyUiRequest(t, ui({ method: 'setSubagentCost', costUsd: 1.27 }));
+      expect(t.widgets.get('plan')).toEqual({ key: 'plan', lines: ['Plan ready', '2 steps'], placement: 'belowEditor', actions: [{ label: 'Run', command: '/plan run' }] });
+      expect(t.editorText).toBe('/plan run');
+      expect(t.subagentCost).toBe(1.27);
+      applyUiRequest(t, ui({ method: 'setWidget', widgetKey: 'plan' }));
+      expect(t.widgets.has('plan')).toBe(false);
+   });
 });
 
 describe('loadMessages', () => {

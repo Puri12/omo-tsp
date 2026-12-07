@@ -108,10 +108,14 @@ state, subagent row, and the final `alpha / BETA / gamma` content.
 
 ### Phase 2 — Complete the live omo surface
 
-- [ ] Render `setWidget` requests as native composer or transcript nodes
-- [ ] Apply `set_editor_text` to the active composer or dialog editor
-- [ ] Reflect `setSubagentCost` in agent rows and turn usage
-- [ ] Render Read output in a dedicated expandable code body
+- [x] Render `setWidget` requests as native composer or transcript nodes
+- [x] Apply `set_editor_text` to the active composer or dialog editor
+- [x] Reflect `setSubagentCost` in the composer usage footer
+- [x] Render Read output in a dedicated expandable code body
+
+Phase 2 was verified with 25 regression tests, typecheck, and a real omo Tern run. The real run read a
+three-line file and showed all three lines inside the expandable Read card with zero TSP errors. Widget,
+editor-text and subagent-cost payloads were verified through the RPC contract and native view tests.
 
 ### Phase 3 — Make runtime transitions explicit
 

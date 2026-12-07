@@ -168,7 +168,7 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
             preview: 'children',
          };
       case 'read':
-         return { title: 'Read', target: path, targetKind: 'path', body: [] };
+         return { title: 'Read', target: path, targetKind: 'path', body: outputBody(block), preview: 'children' };
       case 'edit':
          return editLook(block, cwd);
       case 'write': {
@@ -479,7 +479,9 @@ function composerBar(t: Transcript): Node {
       { key: 'extras', role: 'omp.composer.extras', composerPart: 'extras', transparent: true, grow: 1 },
       [...t.status].map(([key, text]) => node('seg', { key: `s-${key.trim()}`, role: 'omp.composer.fact', spans: statusSpans(text) }))
    );
-   const cost = t.stats.cost ? [node('text', { key: 'usage', role: 'omp.composer.usage', composerPart: 'usage', text: dollars(t.stats.cost), wrap: 'none', title: `Session cost ${dollars(t.stats.cost)}` })] : [];
+   const cost = t.stats.cost || t.subagentCost
+      ? [node('text', { key: 'usage', role: 'omp.composer.usage', composerPart: 'usage', text: `${t.stats.cost ? dollars(t.stats.cost) : '$0.00'}${t.subagentCost ? ` (+${dollars(t.subagentCost)})` : ''}`, wrap: 'none', title: 'Session and subagent cost' })]
+      : [];
    const submit = t.working
       ? node('text', { key: 'stop', role: 'omp.composer.stop', text: 'Stop', tone: 'error', title: 'Stop  esc', actions: { click: INTERRUPT_ACTION } })
       : node('kbd', { key: 'send', role: 'omp.composer.send', keys: ['enter'], title: 'Send  ⏎', actions: { click: SUBMIT_ACTION } });
@@ -515,6 +517,14 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
       : [];
    const dialog = t.dialogs[0];
    const dockChildren: Node[] = [];
+   const widgets = [...t.widgets.values()];
+   const widgetNode = (widget: (typeof widgets)[number]): Node =>
+      node('col', { key: `widget-${widget.key}`, role: 'omp.composer.widget', gap: 'xs' }, [
+         ...widget.lines.map((line, i) => node('text', { key: `line-${i}`, text: line, wrap: 'word' })),
+         ...(widget.actions?.length ? [node('row', { key: 'actions', gap: 'sm' }, widget.actions.map((action, i) => node('button', { key: `action-${i}`, text: action.label, actions: { click: `widget:${action.command}` } })))] : []),
+      ]);
+   const aboveWidgets = widgets.filter(widget => widget.placement === 'aboveEditor').map(widgetNode);
+   const belowWidgets = widgets.filter(widget => widget.placement === 'belowEditor').map(widgetNode);
    const hasTodo = t.todo.some(phase => phase.items.length);
    if (t.working || hasTodo)
       dockChildren.push(
@@ -529,6 +539,7 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
          { key: 'composer', role: 'omp.editor', composerPart: 'composer', ask: dialog !== undefined, ...(t.working ? { tone: 'pending' } : {}) },
          [
             ...contextMeter(t),
+            ...aboveWidgets,
             ...attachments,
             ...(dialog ? [dialogNode(dialog)] : []),
             node('row', { key: 'line', role: 'omp.composer.line', align: 'start', gap: 'sm', hidden: dialog !== undefined }, [
@@ -544,6 +555,7 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
                }),
             ]),
             composerBar(t),
+            ...belowWidgets,
          ]
       )
    );

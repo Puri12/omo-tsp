@@ -33,6 +33,13 @@ export interface SessionStats {
    cost?: number;
 }
 
+export interface Widget {
+   key: string;
+   lines: string[];
+   placement: 'aboveEditor' | 'belowEditor';
+   actions?: { label: string; command: string }[];
+}
+
 export interface ModelRef {
    provider: string;
    id: string;
@@ -73,6 +80,9 @@ export interface Transcript {
    todo: TodoPhase[];
    working: boolean;
    status: Map<string, string>;
+   widgets: Map<string, Widget>;
+   editorText?: string;
+   subagentCost?: number;
    dialogs: Dialog[];
    title?: string;
    model?: ModelRef;
@@ -85,7 +95,7 @@ export interface Transcript {
 }
 
 export function emptyTranscript(): Transcript {
-   return { blocks: [], todo: [], working: false, status: new Map(), dialogs: [], stats: {} };
+   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), dialogs: [], stats: {} };
 }
 
 const TODO_STATE_ENTRY = 'senpi.todo-state';
@@ -357,8 +367,32 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): 'answer' | 'none
          t.title = str(event.title) ?? t.title;
          return 'none';
       case 'setWidget':
+         {
+            const key = str(event.widgetKey) ?? '';
+            const lines = Array.isArray(event.widgetLines) ? event.widgetLines.filter((line): line is string => typeof line === 'string') : [];
+            if (!key) return 'none';
+            if (!lines.length) t.widgets.delete(key);
+            else
+               t.widgets.set(key, {
+                  key,
+                  lines,
+                  placement: event.widgetPlacement === 'belowEditor' ? 'belowEditor' : 'aboveEditor',
+                  actions: Array.isArray(event.widgetActions)
+                     ? event.widgetActions.flatMap(action => {
+                          const a = record(action);
+                          const label = str(a.label);
+                          const command = str(a.command);
+                          return label && command ? [{ label, command }] : [];
+                       })
+                     : undefined,
+               });
+            return 'none';
+         }
       case 'set_editor_text':
+         t.editorText = str(event.text) ?? '';
+         return 'none';
       case 'setSubagentCost':
+         t.subagentCost = num(event.costUsd);
          return 'none';
       default:
          return 'answer';

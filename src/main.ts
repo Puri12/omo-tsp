@@ -164,6 +164,10 @@ if (!session) {
          if (event.type === 'extension_ui_request') {
             if (applyUiRequest(transcript, event) === 'answer' && typeof event.id === 'string')
                omo.respondUi({ id: event.id, cancelled: true });
+            if (event.method === 'set_editor_text') {
+               draft.text = transcript.editorText ?? '';
+               draft.cursor = draft.text.length;
+            }
          } else {
             applyEvent(transcript, event, Date.now());
             if (event.type === 'agent_settled') refreshStats();
@@ -396,6 +400,9 @@ if (!session) {
       if (event.ev === 'action' && event.act === INTERRUPT_ACTION) {
          interrupt();
          return true;
+      }
+      if (event.ev === 'action' && event.act?.startsWith('widget:')) {
+         return send(event.act.slice('widget:'.length));
       }
       if (picker && 'id' in event && event.id === PICKER_ID) {
          pickerOutcome(pickerEvent(picker, event as { ev: string; act?: string; item?: string; value?: unknown }));

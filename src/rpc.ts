@@ -81,6 +81,15 @@ export class OmoRpc {
       });
    }
 
+   /** Runs a shell command for the person (`!command`); `hidden` (`!!`) keeps its output from the model. */
+   bash(command: string, hidden: boolean): Promise<unknown> {
+      return this.#request({ type: 'bash', command, ...(hidden ? { excludeFromContext: true } : {}) });
+   }
+
+   abortBash(): Promise<unknown> {
+      return this.#request({ type: 'abort_bash' });
+   }
+
    dequeue(queuedId: string): Promise<unknown> {
       return this.#request({ type: 'dequeue_message', queuedId });
    }

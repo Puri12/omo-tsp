@@ -30,6 +30,8 @@ import {
    modelRef,
    notice,
    queuedInputs,
+   shellBlock,
+   finishShell,
    type Dialog,
    type MessageImage,
 } from './transcript.ts';
@@ -372,6 +374,22 @@ if (!session) {
       }
    };
 
+   /** `!command` runs in omo's shell, its output joining the model's context on the next prompt; `!!` keeps it out. */
+   const runShell = (command: string, hidden: boolean): void => {
+      if (!rpc) return;
+      const block = shellBlock(command, hidden, Date.now());
+      transcript.blocks.push(block);
+      rpc.bash(command, hidden)
+         .then(result => finishShell(block, result, Date.now()))
+         .catch(error => {
+            block.status = 'error';
+            block.output += `${block.output ? '\n' : ''}${(error as Error).message}`;
+         })
+         .finally(schedule);
+   };
+
+   const shellRunning = (): boolean => transcript.blocks.some(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
+
    /** `later` queues a follow-up while a turn runs; otherwise a message sent during a turn steers it. */
    const send = (text: string, later = false): boolean => {
       const trimmed = text.trim();
@@ -401,6 +419,11 @@ if (!session) {
          picker = choices;
          return true;
       }
+      const shell = /^(!!?)\s*([\s\S]+)$/.exec(trimmed);
+      if (shell) {
+         runShell(shell[2] ?? '', shell[1] === '!!');
+         return true;
+      }
       const delivery = !transcript.working ? 'now' : later ? 'followUp' : 'steer';
       rpc.prompt(trimmed, delivery, images).catch(report('Sending the prompt'));
       return true;
@@ -419,6 +442,8 @@ if (!session) {
    };
 
    const interrupt = (): void => {
+      if (shellRunning()) rpc?.abortBash().catch(report('Stopping the shell command'));
+      if (!transcript.working) return;
       transcript.aborting = true;
       restoreQueue()
          .catch(report('Restoring queued messages'))
@@ -440,7 +465,7 @@ if (!session) {
          }
       }
       if (key.ctrl && key.name === 'c') {
-         if (transcript.working) interrupt();
+         if (transcript.working || shellRunning()) interrupt();
          else if (draft.text) Object.assign(draft, { text: '', cursor: 0 });
          else return false;
       } else if (key.ctrl && key.name === 'd') {
@@ -448,7 +473,7 @@ if (!session) {
       } else if (key.ctrl && key.name === 'l') {
          openModelPicker().catch(report('Listing models'));
       } else if (key.name === 'escape') {
-         if (transcript.working) interrupt();
+         if (transcript.working || shellRunning()) interrupt();
       } else if (key.name === 'enter' && !key.shift && !key.alt) {
          return send(draft.text);
       } else if (key.name === 'enter' && key.alt && transcript.working) {

@@ -78,10 +78,14 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] 세션을 열 때 `get_state.pendingDialogs`에 남아 있던 질문 창도 다시 표시
    - [x] fake omo `unsupported` 시나리오로 실제 Tern에서 QA: 두 질문 창 모두 사용자가 Dismiss할 때까지 기다렸고,
      탭 상태는 "사용자 입력 대기 중"으로 표시됨
-3. **`!명령` / `!!명령` 셸 실행**
-   - 지금은 일반 prompt로 모델에 그대로 전달돼 모델이 해석함. 실행 여부와 결과가 달라지고 토큰을 씀
-   - [ ] `!명령`은 rpc `bash`로 실행하고 출력을 모델에 전달, `!!명령`은 출력을 모델에 보내지 않기
-   - [ ] 실행 중 취소(`abort_bash`)와 run box 표시
+3. **`!명령` / `!!명령` 셸 실행** (완료)
+   - [x] `!명령`은 rpc `bash`로 실행하고 출력은 다음 prompt에 모델에게 전달, `!!명령`은
+     `excludeFromContext`로 실행해 모델에게 보내지 않음
+   - [x] "Shell" / "Shell (not sent to omo)" run box에 출력이 실시간으로 흐르고(`bash_execution_update`), Esc·Ctrl+C로
+     취소(`abort_bash`), 종료 코드가 0이 아니면 오류 표시
+   - [x] `--continue`·`/sessions`로 다시 열어도 `bashExecution` 기록에서 복원
+   - 실제 omo QA: `!echo SHARED-…`, `!!echo HIDDEN-…` 뒤 모델에게 물었더니 SHARED만 보인다고 답함.
+     10초 루프는 4초째에 Esc로 취소됨
 4. **문장 중간의 `/` 명령**
    - 지금 `/` picker는 입력 전체가 `/단어` 하나일 때만 열림(`commandQuery`). 골라도 입력 전체가 `/명령 `으로 바뀜
    - omo는 앞자리 `/skill:name`과 문장 중간 `$skill:name`만 펼치므로, 문장 중간에 쓴 `/skill:git`은

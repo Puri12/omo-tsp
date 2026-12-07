@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { RpcEvent } from '../src/rpc.ts';
-import { applyEvent, applyUiRequest, emptyTranscript, loadMessages, type Transcript } from '../src/transcript.ts';
+import { applyEvent, applyUiRequest, emptyTranscript, finishShell, loadMessages, shellBlock, type Transcript } from '../src/transcript.ts';
 
 const feed = (t: Transcript, events: object[], start = 1000): void => {
    events.forEach((event, i) => applyEvent(t, event as RpcEvent, start + i * 100));
@@ -155,6 +155,20 @@ describe('applyEvent', () => {
       ]);
       applyEvent(t, { type: 'queue_update', steering: [], followUp: [], ordered: [] }, 1);
       expect(t.queue).toEqual([]);
+   });
+
+   test('a !command streams into its shell block and settles from omo\'s bash result', () => {
+      const t = emptyTranscript();
+      const shell = shellBlock('ls', false, 100);
+      t.blocks.push(shell);
+      applyEvent(t, { type: 'bash_execution_update', delta: 'a\n' }, 150);
+      applyEvent(t, { type: 'bash_execution_update', delta: 'b\n' }, 160);
+      expect(shell.output).toBe('a\nb\n');
+      finishShell(shell, { output: 'a\nb\n', exitCode: 2, cancelled: false, truncated: false }, 400);
+      expect(shell).toMatchObject({ status: 'error', took: 300, shell: 'shared', output: 'a\nb\n\n[exit 2]' });
+      const hidden = shellBlock('pwd', true, 0);
+      finishShell(hidden, { output: '/w\n', exitCode: 0, cancelled: true });
+      expect(hidden).toMatchObject({ status: 'cancelled', shell: 'hidden' });
    });
 
    test('reads the todo list from senpi todo-state entries', () => {
@@ -357,6 +371,20 @@ describe('loadMessages', () => {
       });
       expect(t.blocks[0]).toMatchObject({ kind: 'tool', output: 'Edited src/a.ts', took: 350 });
       expect(t.blocks[0]).toMatchObject({ details: { patch: '@@ -1,1 +1,1 @@\n-old\n+new\n' } });
+   });
+
+   test('restores !commands from persisted bashExecution messages', () => {
+      const t = emptyTranscript();
+      loadMessages(t, {
+         messages: [
+            { role: 'bashExecution', command: 'echo hi', output: 'hi\n', exitCode: 0, cancelled: false, truncated: false, timestamp: 1 },
+            { role: 'bashExecution', command: 'pwd', output: '/w\n', exitCode: 0, cancelled: false, truncated: false, timestamp: 2, excludeFromContext: true },
+         ],
+      });
+      expect(t.blocks.map(b => (b.kind === 'tool' ? [b.args.command, b.status, b.shell, b.output] : b.kind))).toEqual([
+         ['echo hi', 'done', 'shared', 'hi\n'],
+         ['pwd', 'done', 'hidden', '/w\n'],
+      ]);
    });
 
    test('restores subagent statistics from a persisted task result', () => {

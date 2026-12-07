@@ -160,7 +160,11 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
    const path = relative(str(args.path) ?? str(args.file_path), cwd);
    switch (block.name) {
       case 'bash':
-         return { title: 'Bash', body: [runBox(block, 'bash', str(args.command) ?? '', 'bash', now)], preview: 'children' };
+         return {
+            title: block.shell === 'hidden' ? 'Shell (not sent to omo)' : block.shell ? 'Shell' : 'Bash',
+            body: [runBox(block, 'bash', str(args.command) ?? '', 'bash', now)],
+            preview: 'children',
+         };
       case 'eval':
          return {
             title: 'Eval',

@@ -70,6 +70,8 @@ export type Block =
         at?: number;
         took?: number;
         agent?: AgentRun;
+        /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
+        shell?: 'shared' | 'hidden';
      }
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error' };
 
@@ -478,6 +480,11 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          if (entry.type === 'custom' && entry.customType === TODO_STATE_ENTRY) t.todo = todoPhases(entry.data) ?? t.todo;
          return;
       }
+      case 'bash_execution_update': {
+         const shell = t.blocks.findLast(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
+         if (shell?.kind === 'tool') shell.output = (shell.output + (str(event.delta) ?? '')).slice(-MAX_OUTPUT);
+         return;
+      }
       case 'queue_update':
          t.queue = queuedInputs(event.ordered);
          return;
@@ -584,8 +591,28 @@ export function loadMessages(t: Transcript, data: unknown): void {
             else tool.took = ended;
          }
          if (tool.name === 'todo') t.todo = toolTodo(message.details) ?? t.todo;
+      } else if (message.role === 'bashExecution') {
+         const shell = shellBlock(str(message.command) ?? '', message.excludeFromContext === true, timestamp(message.timestamp) ?? 0);
+         finishShell(shell, message);
+         t.blocks.push(shell);
       } else if (message.customType === TASK_WAKE_MESSAGE) {
          applyTaskCompletions(t, message);
       }
    }
+}
+
+/** A running `!command` block; its output streams in through `bash_execution_update`. */
+export function shellBlock(command: string, hidden: boolean, now: number): Extract<Block, { kind: 'tool' }> {
+   return { kind: 'tool', id: freshId('sh'), name: 'bash', args: { command }, status: 'running', output: '', at: now, shell: hidden ? 'hidden' : 'shared' };
+}
+
+/** Settles a `!command` block from omo's `BashResult` (the `bash` response, or a persisted `bashExecution`). */
+export function finishShell(block: Extract<Block, { kind: 'tool' }>, result: unknown, now?: number): void {
+   const r = record(result);
+   const output = str(r.output);
+   if (output !== undefined) block.output = output.slice(-MAX_OUTPUT);
+   if (r.truncated === true && str(r.fullOutputPath)) block.output += `\n[output truncated; full output: ${str(r.fullOutputPath)}]`;
+   block.status = r.cancelled === true ? 'cancelled' : typeof r.exitCode === 'number' && r.exitCode !== 0 ? 'error' : 'done';
+   if (typeof r.exitCode === 'number' && r.exitCode !== 0) block.output += `\n[exit ${r.exitCode}]`;
+   if (now !== undefined && block.at !== undefined) block.took = Math.max(0, now - block.at);
 }

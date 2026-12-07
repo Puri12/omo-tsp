@@ -97,7 +97,8 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
-| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion, `!command` |
+| Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
+| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
 | pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
 
@@ -115,7 +116,8 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
 - Complete: steer and follow-up queue with the queued-message list
 - Complete: no dialog is answered on your behalf
-- Remaining: composer extras (mid-sentence `/` commands, `@` file search, `!command`)
+- Complete: `!command` and `!!command`
+- Remaining: composer extras (mid-sentence `/` commands, `@` file search)
 - Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
 - Remaining: Tern/shell integration items
 

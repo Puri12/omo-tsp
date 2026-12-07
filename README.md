@@ -41,23 +41,6 @@ primitives instead of being flattened into text.
 | pasted images | `attachment` pills in the composer and thumbnails in the prompt |
 | pi-eni's status pill (`▐ AUTO ▌`) | a toned chip in the composer bar |
 
-| omo | Tern |
-| --- | --- |
-| your prompts and the assistant's replies | prompt bubbles (`message`) and `reply` blocks, Markdown streamed live |
-| thinking | `thought` sections with their duration |
-| tool calls (`bash`, `read`, `grep`, `eval`, `todo`, …) | `tool` cards with status, timer, target and output (`eval` shows its code) |
-| `edit` / `write` | a word-level `diff` with a `+N −M` stat / the written file as code |
-| `task` subagents | `agent` rows: running with a live timer, then done with model, tool calls, tokens, duration and the final reply (from `senpi-task.completion`) |
-| the todo list (`senpi.todo-state`) | a `checklist` pill above the composer, and the list inside each `todo` card |
-| `setStatus` (mode, model, memory, …) and the model | the composer's status bar; the model chip opens the model picker |
-| `select` / `confirm` / `input` dialogs | asked in the composer's seat: `questions` chips, Yes/No buttons, a field |
-| notices, retries, compaction, extension errors | warning and error notices in the transcript |
-| models and thinking levels | a model `picker` with provider logos and a thinking slider (Ctrl+L, `/model`, or a click on the model chip) |
-| omo's slash commands and skills | a `/` `picker` at the caret while you type a command |
-| commands that pick through a terminal-only picker (`/eni`, `/eni-style` from pi-eni) | a choice `picker`; the pick runs `/command <choice>` |
-| pasted images (Tern's paste over OSC 5522) | `attachment` pills in the composer (× removes), sent with the prompt as images and shown as thumbnails in your message |
-| pi-eni's status pill (`▐ AUTO ▌`) | a toned chip in the composer bar |
-
 ## Formatting support
 
 Assistant replies use Tern's native Markdown renderer. This is the format support available in the
@@ -81,6 +64,64 @@ transcript and file/tool cards:
 | Pasted images | Full | Composer attachment pill, then thumbnail in the prompt |
 
 Markdown rendering is delegated to Tern so omo-tsp stays consistent with the rest of the Tern surface.
+
+## Support status
+
+This table is the current implementation boundary. `Partial` means the main path works but some data is
+lost or simplified, especially when a session is reopened with `--continue`.
+
+| Area | Status | Current behavior | Remaining gap |
+| --- | --- | --- | --- |
+| Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively | None known |
+| Thinking blocks | Supported | Live `Thinking…` section, then collapsible `Thought for Ns` | Restored thoughts have no original duration |
+| Tool cards | Supported | Status, timer, target, output and tool-specific cards | Unknown tools use a generic card |
+| Tool history after `--continue` | Partial | Tool name, arguments and done state are restored | Output, details, diff and timing are not fully restored |
+| `read` output | Partial | File path appears in the Read card | Read content is not rendered as a dedicated body |
+| Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary | Historical diffs are lost on session restore |
+| Todo state | Supported | HUD checklist and expanded todo cards | None known |
+| Background subagents | Supported | Running row, model, tools, tokens, duration and result | Historical stats may be incomplete after restore |
+| Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer | Advanced multi-field editor flows are simplified |
+| Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are not shown |
+| Retry and fallback | Partial | Retry warning and model changes are visible | Retry completion, reason and fallback chain are not explicit |
+| Compaction | Partial | Context compaction start notice is shown | Completion, summary and before/after context are not shown |
+| Status bar (`setStatus`) | Supported | Status chips, including pi-eni's mode pill | Widget-specific layout is not preserved |
+| Extension widgets (`setWidget`) | Planned | Request is safely ignored | Widget content and lifecycle are not rendered |
+| Editor updates (`set_editor_text`) | Planned | Request is safely ignored | omo-driven composer text updates are not applied |
+| Subagent cost updates | Planned | Request is safely ignored | Cost updates are not reflected in agent rows |
+| Images and pasted attachments | Supported | Attachment pills, thumbnails and zoomable images | SVG text depends on Tern's SVG renderer |
+| Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
+
+## Roadmap
+
+The roadmap is ordered by user-visible impact rather than implementation size.
+
+### Phase 1 — Restore complete session history
+
+- [ ] Restore tool output and `details` from `get_messages`
+- [ ] Restore edit diffs and written-file previews after `--continue`
+- [ ] Restore tool timing and historical subagent statistics
+- [ ] Add regression fixtures for a resumed transcript with completed tools
+
+### Phase 2 — Complete the live omo surface
+
+- [ ] Render `setWidget` requests as native composer or transcript nodes
+- [ ] Apply `set_editor_text` to the active composer or dialog editor
+- [ ] Reflect `setSubagentCost` in agent rows and turn usage
+- [ ] Render Read output in a dedicated expandable code body
+
+### Phase 3 — Make runtime transitions explicit
+
+- [ ] Add compaction completion, failure and context before/after notices
+- [ ] Show retry completion and fallback reason
+- [ ] Show the selected fallback model and fallback chain when available
+- [ ] Preserve more extension UI request metadata without auto-dropping unknown content
+
+### Phase 4 — Broaden compatibility coverage
+
+- [ ] Add fixtures for every supported RPC event and extension UI method
+- [ ] Add a real-omo QA scenario for compaction and retry/fallback
+- [ ] Add restore snapshots for dialogs, widgets and custom messages
+- [ ] Keep the support-status table synchronized with the fixture matrix
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp

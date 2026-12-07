@@ -119,10 +119,16 @@ editor-text and subagent-cost payloads were verified through the RPC contract an
 
 ### Phase 3 — Make runtime transitions explicit
 
-- [ ] Add compaction completion, failure and context before/after notices
-- [ ] Show retry completion and fallback reason
-- [ ] Show the selected fallback model and fallback chain when available
+- [x] Add compaction completion, failure and context before/after notices
+- [x] Show retry completion and fallback reason
+- [x] Show the selected fallback model and fallback chain when available
 - [ ] Preserve more extension UI request metadata without auto-dropping unknown content
+
+Phase 3 now renders compaction success, cancellation and failure notices, retry completion, fallback
+application and fallback exhaustion. The transcript branches are covered by regression tests. In real omo
+QA, a direct `compact` RPC on a small session returned `Nothing to compact`, so no compaction event was
+available to render; sending `/compact` through the generic TSP prompt path was correctly rejected by omo
+as an interactive command. The remaining extension metadata item is intentionally carried into a later phase.
 
 ### Phase 4 — Broaden compatibility coverage
 

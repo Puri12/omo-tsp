@@ -8,6 +8,33 @@ const feed = (t: Transcript, events: object[], start = 1000): void => {
 const ame = (assistantMessageEvent: object) => ({ type: 'message_update', assistantMessageEvent });
 
 describe('applyEvent', () => {
+   test('renders compaction lifecycle notices', () => {
+      const t = emptyTranscript();
+      applyEvent(t, { type: 'compaction_start', reason: 'threshold' }, 0);
+      applyEvent(t, { type: 'compaction_end', reason: 'threshold', result: { tokensBefore: 150000, estimatedTokensAfter: 32000 }, willRetry: true }, 1);
+      applyEvent(t, { type: 'compaction_start', reason: 'overflow' }, 2);
+      applyEvent(t, { type: 'compaction_end', aborted: false, result: null, errorMessage: 'quota exceeded' }, 3);
+      expect(t.blocks.filter(b => b.kind === 'notice').map(b => b.kind === 'notice' ? b.text : '')).toEqual([
+         'Compacting the context… (threshold)',
+         'Context compacted (150K → 32K tokens); retrying prompt.',
+         'Compacting the context… (overflow)',
+         'Context compaction failed: quota exceeded',
+      ]);
+   });
+
+   test('renders retry completion and fallback notices', () => {
+      const t = emptyTranscript();
+      applyEvent(t, { type: 'auto_retry_start', attempt: 1, maxAttempts: 3, errorMessage: 'overloaded' }, 0);
+      applyEvent(t, { type: 'auto_retry_end', success: true, attempt: 2 }, 1);
+      applyEvent(t, { type: 'retry_fallback_applied', from: 'a/model', to: 'b/model', reason: 'billing', chainKey: 'a/model' }, 2);
+      applyEvent(t, { type: 'retry_fallback_exhausted', chainKey: 'a/model', lastError: 'all unavailable' }, 3);
+      expect(t.blocks.filter(b => b.kind === 'notice').map(b => b.kind === 'notice' ? b.text : '')).toEqual([
+         'Retrying (1/3): overloaded',
+         'Retry succeeded on attempt 2.',
+         'Fallback: a/model → b/model (billing, a/model).',
+         'Fallback exhausted (a/model): all unavailable',
+      ]);
+   });
    test('streams thinking and text into one reply and closes the thought with its duration', () => {
       const t = emptyTranscript();
       feed(t, [

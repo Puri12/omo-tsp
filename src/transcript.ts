@@ -253,6 +253,13 @@ function endAssistantMessage(t: Transcript, message: Record<string, unknown>): v
 }
 
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const compactCount = (value: unknown): string | undefined => {
+   const n = num(value);
+   if (n === undefined) return undefined;
+   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
+   return String(n);
+};
 
 function agentStatus(status: unknown): AgentRun['status'] {
    if (status === 'completed') return 'done';
@@ -455,13 +462,33 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
       case 'auto_retry_start':
          notice(t, `Retrying (${String(event.attempt ?? '?')}/${String(event.maxAttempts ?? '?')}): ${str(event.errorMessage) ?? 'request failed'}`, 'warning');
          return;
+      case 'auto_retry_end':
+         notice(t, event.success === true ? `Retry succeeded on attempt ${String(event.attempt ?? '?')}.` : `Retry failed after attempt ${String(event.attempt ?? '?')}: ${str(event.finalError) ?? 'no retry remains.'}`, event.success === true ? 'info' : 'error');
+         return;
+      case 'retry_fallback_applied':
+         notice(t, `Fallback: ${str(event.from) ?? 'current model'} → ${str(event.to) ?? 'next model'} (${str(event.reason) ?? 'unknown reason'}${str(event.chainKey) ? `, ${event.chainKey}` : ''}).`, 'warning');
+         return;
+      case 'retry_fallback_exhausted':
+         notice(t, `Fallback exhausted (${str(event.chainKey) ?? 'chain'}): ${str(event.lastError) ?? 'all models failed.'}`, 'error');
+         return;
       case 'extension_error':
          notice(t, `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`, 'warning');
          return;
       case 'compaction_start':
       case 'auto_compaction_start':
-         notice(t, 'Compacting the context…');
+         notice(t, `Compacting the context…${str(event.reason) ? ` (${event.reason})` : ''}`);
          return;
+      case 'compaction_end': {
+         if (event.aborted === true) notice(t, 'Context compaction cancelled.', 'warning');
+         else if (event.result === null || event.result === undefined) notice(t, `Context compaction failed: ${str(event.errorMessage) ?? 'unknown error.'}`, 'error');
+         else {
+            const result = record(event.result);
+            const before = compactCount(result.tokensBefore);
+            const after = compactCount(result.estimatedTokensAfter);
+            notice(t, `Context compacted${before && after ? ` (${before} → ${after} tokens)` : ''}${event.willRetry === true ? '; retrying prompt.' : '.'}`);
+         }
+         return;
+      }
       case 'agent_start':
          t.working = true;
          t.turn ??= { start: now, input: 0, output: 0, cost: 0 };

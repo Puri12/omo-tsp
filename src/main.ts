@@ -198,7 +198,9 @@ if (!session) {
          ordered?: unknown;
          pendingDialogs?: unknown;
       };
-      if (replace) transcript = { ...emptyTranscript(), status: transcript.status, version: transcript.version };
+      // Status chips and widgets belong to the running extensions, not the session: they stay across a switch, as
+      // in omo's TUI, until an extension changes them.
+      if (replace) transcript = { ...emptyTranscript(), status: transcript.status, widgets: transcript.widgets, version: transcript.version };
       transcript.model = modelRef(state.model);
       transcript.thinking = state.thinkingLevel;
       transcript.title = state.sessionName;
@@ -238,7 +240,7 @@ if (!session) {
             if (event.type === 'agent_settled') {
                lastTurn = turnEnd(transcript);
                refreshStats(omo);
-            }
+            } else if (event.type === 'compaction_end') refreshStats(omo); // a manual /compact settles no turn
          }
          schedule();
       };
@@ -487,7 +489,7 @@ if (!session) {
             return;
          }
          case 'run':
-            send(outcome.text);
+            send(outcome.text, false, outcome.asTyped);
             return;
          case 'session':
             picker = undefined;
@@ -609,7 +611,8 @@ if (!session) {
    const shellRunning = (): boolean => transcript.blocks.some(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
 
    /** `later` queues a follow-up while a turn runs; otherwise a message sent during a turn steers it. */
-   const send = (text: string, later = false): boolean => {
+   /** `asTyped` sends a bare `/command` as is, without first offering the arguments its extension lists. */
+   const send = (text: string, later = false, asTyped = false): boolean => {
       const trimmed = text.trim();
       if (exited || trimmed === '/exit' || trimmed === '/quit') return false;
       const images = draft.images.map(image => ({ type: 'image' as const, ...image }));
@@ -645,7 +648,7 @@ if (!session) {
          return true;
       }
       const delivery = !transcript.working ? 'now' : later ? 'followUp' : 'steer';
-      const bare = images.length ? undefined : /^\/(\S+)$/.exec(trimmed)?.[1];
+      const bare = images.length || asTyped ? undefined : /^\/(\S+)$/.exec(trimmed)?.[1];
       if (bare) {
          offerArguments(bare)
             .then(offered => offered || deliver(trimmed, delivery, images))
@@ -668,14 +671,27 @@ if (!session) {
       return true;
    };
 
+   const openInPlainOmo = (name: string, text: string): void => {
+      const pane = process.env.TERN_PANE;
+      if (!pane) {
+         notice(transcript, `/${name} showed nothing here. It may need omo's terminal screen, which omo-tsp cannot draw; run it with an argument, or in the plain \`omo\` TUI.`, 'warning');
+         return;
+      }
+      Bun.spawn([process.env.TERN_EXE ?? 'tern', 'split', pane, 'down', '--cwd', process.cwd(), '--', command, text], { stdout: 'ignore', stderr: 'ignore' });
+      notice(
+         transcript,
+         `/${name} draws its own terminal screen, which omo-tsp cannot show, so it opened in plain omo in the split below. That is a separate session: what the command saves (settings, files) applies here too; the conversation does not.`,
+         'warning'
+      );
+   };
+
    const deliver = (trimmed: string, delivery: Parameters<OmoRpc['prompt']>[1], images: Parameters<OmoRpc['prompt']>[2]): void => {
       if (!rpc) return;
       rpc.prompt(trimmed, delivery, images)
          .then(() => {
             // An extension command that showed nothing most likely opened a terminal-only screen (`ctx.ui.custom()`),
-            // which omo's rpc mode cannot draw: say so instead of leaving the person with silence.
-            if (commandShown && !commandShown.answered)
-               notice(transcript, `/${commandShown.name} showed nothing here. It may need omo's terminal screen, which omo-tsp cannot draw; run it with an argument, or in the plain \`omo\` TUI.`, 'warning');
+            // which omo's rpc mode cannot draw: open it in plain omo beside this block instead of leaving silence.
+            if (commandShown && !commandShown.answered) openInPlainOmo(commandShown.name, trimmed);
             commandShown = undefined;
             schedule();
          })

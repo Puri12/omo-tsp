@@ -22,6 +22,18 @@ describe('applyEvent', () => {
       ]);
    });
 
+   test('shows the custom messages omo displays and keeps hidden ones as model context only', () => {
+      const t = emptyTranscript();
+      const custom = (customType: string, display: boolean, content: string) => ({ type: 'message_start', message: { role: 'custom', customType, display, content } });
+      applyEvent(t, custom('environment-context', false, '<environment_context><cwd>/w</cwd></environment_context>'), 0);
+      applyEvent(t, custom('loop-guard:notice', true, '<system-reminder>\nLOOP GUARD - you called `eval` 3 times.\n</system-reminder>'), 1);
+      applyEvent(t, custom('senpi-terminal:restore-digest', true, 'Terminal state after restart: restored 3\n- mon_a\n- mon_b\n- mon_c'), 2);
+      expect(t.blocks).toMatchObject([
+         { kind: 'notice', tone: 'warning', text: 'LOOP GUARD - you called `eval` 3 times.' },
+         { kind: 'notice', tone: 'info', text: 'Terminal state after restart: restored 3', detail: { head: '3 more lines', lines: ['- mon_a', '- mon_b', '- mon_c'] } },
+      ]);
+   });
+
    test('renders retry completion and fallback notices', () => {
       const t = emptyTranscript();
       applyEvent(t, { type: 'auto_retry_start', attempt: 1, maxAttempts: 3, errorMessage: 'overloaded' }, 0);
@@ -34,6 +46,23 @@ describe('applyEvent', () => {
          'Fallback: a/model → b/model (billing, a/model).',
          'Fallback exhausted (a/model): all unavailable',
       ]);
+      applyEvent(
+         t,
+         {
+            type: 'retry_fallback_exhausted',
+            chainKey: 'a/model',
+            lastError: 'Connection error.',
+            failures: [
+               { model: 'a/model', reason: 'billing', error: '400 out of extra usage' },
+               { model: 'b/model', reason: 'transient', error: 'Connection error.' },
+            ],
+         },
+         4
+      );
+      expect(t.blocks.at(-1)).toMatchObject({
+         tone: 'error',
+         detail: { head: '2 models failed', lines: ['a/model (billing): 400 out of extra usage', 'b/model (transient): Connection error.'] },
+      });
    });
    test('streams thinking and text into one reply and closes the thought with its duration', () => {
       const t = emptyTranscript();

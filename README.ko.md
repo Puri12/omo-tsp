@@ -82,7 +82,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
 | Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·실시간 진행(background는 task log에서)·도구·토큰·시간·결과 표시, `task_send`·`task_output`·`task_cancel` 카드는 대상 subagent를 표시하고 그 row 상태를 갱신 | 알려진 문제 없음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시. 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음) | 복잡한 다중 필드 editor는 단순화됨 |
-| 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 별도 graph가 아니라 notice로 표시 |
+| 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 notice로 표시, 전체 실패 목록은 접힌 section |
 | Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |
 | Compaction | 지원 | 시작·성공·취소·실패와 token 요약 표시 | compaction을 일으킬 만큼 context가 필요 |
 | Status bar (`setStatus`) | 지원 | 상태 chip과 pi-eni mode pill 표시 | widget 전용 layout은 별도 보존하지 않음 |
@@ -90,7 +90,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Editor update (`set_editor_text`) | 지원 | omo가 composer/editor 텍스트를 변경 | 알려진 문제 없음 |
 | Subagent cost | 지원 | composer usage footer에 subagent 비용 표시 | 알려진 문제 없음 |
 | 이미지와 attachment | 지원 | pill, thumbnail, zoomable image, 도구가 돌려준 이미지(PNG Read 등)를 그 카드에 표시 | Tern 자체 파일 미리보기는 SVG `<text>`를 빠뜨림, omo-tsp 카드는 표시 |
-| Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
+| Custom extension message | 지원 | omo wake/completion은 subagent 행에 반영, omo가 보여 주는 메시지(`display: true`, loop guard 경고 등)는 notice로 표시 | 숨겨진 메시지는 model context라 omo TUI처럼 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 지원 | omo rpc 모드가 `interactive_only`로 거절하므로 omo-tsp가 대응 rpc로 실행 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` 등 터미널 전용 화면은 실행할 곳을 안내 |
@@ -98,7 +98,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | `/` 명령과 skill | 지원 | 입력 맨 앞의 `/`는 명령 목록, 문장 중간의 `/`는 skill 목록을 열고 `$skill:이름`으로 넣음(omo가 skill로 펼침) | 알려진 문제 없음 |
 | 입력창 부가 기능 | 지원 | 일반 텍스트, 붙여넣기, `/` 명령, `!명령`, `@` 파일 검색, Tab 경로 완성 | 알려진 문제 없음 |
 | 대기 메시지 | 지원 | omo 작업 중 Enter는 steer, Alt+Enter는 follow-up 대기. 대기 메시지는 입력창 위에 표시되고 ×로 지움. Alt+↑나 중단 시 입력창으로 돌아옴 | 대기 메시지 직접 고치기 |
-| pi 플러그인 화면 | 부분 지원 | 인자 없이 보낸 플러그인 명령은 플러그인이 직접 제공하는 인자 목록(`getArgumentCompletions`, 짧게 뜨는 보조 프로세스로 읽음)을 열음. 아무것도 보여주지 않는 확장 명령은 "omo 터미널 화면이 필요할 수 있음" 안내 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음 |
+| pi 플러그인 화면 | 지원 | 인자 없이 보낸 플러그인 명령은 플러그인이 직접 제공하는 인자 목록(`getArgumentCompletions`, 짧게 뜨는 보조 프로세스로 읽음)을 열음. 자체 터미널 화면을 그리는 명령은 아래 split의 원래 omo로 열림 | split은 별도 omo 세션이라 설정·파일로 저장되는 결과만 공유 |
 
 ## 진행 현황
 
@@ -118,8 +118,10 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: 문장 중간 `/` 명령과 `$skill:이름`
 - 완료: 입력창 부가 기능(`@` 파일 검색, Tab 경로 완성)
 - 완료: 플러그인 인자 목록을 플러그인에서 직접 읽기
-- 잔여: `ctx.ui.custom()`으로 그리는 플러그인 화면
-- 잔여: Tern·셸 연동 항목
+- 완료: `ctx.ui.custom()`으로 그리는 플러그인 화면은 split의 원래 omo로 열기
+- 완료: `omo --resume`, subagent 진행 표시, 단축키, 이미지 미리보기, 선택적 개선 항목
+
+로드맵 항목을 모두 마쳤습니다. 항목별 내용은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 
 모델 token을 사용하지 않는 fixture 실행법과 시나리오 목록은 [ROADMAP.md](ROADMAP.md)를 참고하세요.
 

@@ -85,7 +85,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
 | Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
 | Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer; a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | Advanced multi-field editor flows are simplified |
-| Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are shown as notices, not a dedicated graph |
+| Models and thinking levels | Supported | Model picker, thinking slider, Ctrl+P and Shift+Tab | Fallback chains show as notices, the full failure list in a folded section |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |
 | Compaction | Supported | Start, success, cancellation, failure and token summary notices | Requires a context large enough to trigger compaction |
 | Status bar (`setStatus`) | Supported | Status chips, including pi-eni's mode pill | Widget-specific layout is separate |
@@ -93,7 +93,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Editor updates (`set_editor_text`) | Supported | omo-driven composer/editor text updates | None known |
 | Subagent cost updates | Supported | Subagent cost appears in the composer usage footer | None known |
 | Images and pasted attachments | Supported | Attachment pills, thumbnails, zoomable images, and images a tool returns (a Read of a PNG) in its card | Tern's own file preview drops SVG `<text>`; omo-tsp's cards draw it |
-| Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
+| Custom extension messages | Supported | omo wake/completion messages update subagent rows; messages omo displays (`display: true`, such as a loop-guard warning) show as notices | Hidden ones are model context and stay hidden, as in omo's TUI |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` and the other terminal-only screens show where to run them |
@@ -101,7 +101,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
 | Composer extras | Supported | Plain text, paste, `/` commands, `!command`, `@` file search and Tab path completion | None known |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
-| pi plugin screens | Partial | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); an extension command that shows nothing gets a notice that it may need omo's terminal screen | Screens a plugin draws with `ctx.ui.custom()` never reach rpc |
+| pi plugin screens | Supported | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); a command that draws its own terminal screen opens in plain omo in a split below | That split is a separate omo session: only what the command saves (settings, files) carries over |
 
 ## Progress
 
@@ -121,8 +121,10 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: `/` commands and `$skill:name` mid-sentence
 - Complete: composer extras (`@` file search, Tab path completion)
 - Complete: plugin argument lists read from the plugin itself
-- Remaining: plugin screens drawn with `ctx.ui.custom()`
-- Remaining: Tern/shell integration items
+- Complete: plugin screens drawn with `ctx.ui.custom()` open in plain omo in a split
+- Complete: `omo --resume`, subagent progress, keyboard shortcuts, image previews and the optional items
+
+Every roadmap item is done; see [ROADMAP.md](ROADMAP.md) for what each one covers.
 
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp

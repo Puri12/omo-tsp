@@ -393,11 +393,22 @@ function blockNode(block: Block, state: ViewState): Node {
          return replyNode(block, now);
       case 'tool':
          return toolNode(block, now, cwd, state.blobOf);
-      case 'notice':
+      case 'notice': {
+         const text = node('text', { key: 't', text: block.text, wrap: 'word' });
          return node('row', { key: block.id, role: `omp.notice.${block.tone}`, tone: block.tone, chatPart: 'notice', gap: 'sm', align: 'start' }, [
             node('icon', { key: 'icon', name: block.tone, ...(block.tone === 'info' ? {} : { tone: block.tone }) }),
-            node('text', { key: 't', text: block.text, wrap: 'word' }),
+            block.detail
+               ? node('col', { key: 'body', gap: 'xs' }, [
+                    text,
+                    node(
+                       'section',
+                       { key: 'detail', head: block.detail.head, collapsible: true, collapsed: true },
+                       block.detail.lines.map((line, i) => node('text', { key: `l${i}`, text: line, wrap: 'word' }))
+                    ),
+                 ])
+               : text,
          ]);
+      }
    }
 }
 

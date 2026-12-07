@@ -185,7 +185,7 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, errorMessage: 'overloaded_error' });
       emit({ type: 'auto_retry_end', success: true, attempt: 2 });
       emit({ type: 'retry_fallback_applied', from: 'a/model', to: 'b/model', reason: 'transient', chainKey: 'a/model' });
-      emit({ type: 'retry_fallback_exhausted', chainKey: 'a/model', lastError: 'all fallback models failed' });
+      emit({ type: 'retry_fallback_exhausted', chainKey: 'a/model', lastError: 'all fallback models failed', failures: [{ model: 'a/model', reason: 'billing', error: '400 out of extra usage' }, { model: 'b/model', reason: 'transient', error: 'Connection error.' }] });
       emit({ type: 'message_start', message: { role: 'custom', customType: 'omo-senpi:wake', details: { producerDetails: [] } } });
       await say('Phase 4 lifecycle fixture complete.', 'Checking every lifecycle event is visible.');
    },
@@ -265,6 +265,8 @@ createInterface({ input: process.stdin }).on('line', line => {
          return emit({ type: 'thinking_level_changed', level: thinking });
       case 'abort':
          return respond(request.id, 'abort');
+      case 'new_session':
+         return respond(request.id, 'new_session', { cancelled: false });
       case 'prompt': {
          // Extension commands run in place, as omo's do: `command_invocation`, what the command shows, then the answer.
          const command = /^\/(screen-only|notify-me)\b/.exec(String(request.message))?.[1];

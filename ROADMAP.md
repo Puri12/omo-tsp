@@ -136,8 +136,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      그 플러그인을 짧게 뜨는 별도 Bun 프로세스에서 불러 해당 명령의 `getArgumentCompletions`만 실행합니다. omo 바이너리
      안에만 있는 `@earendil-works/*` 패키지는 빈 모듈로 대신합니다. 목록 끝에는 인자 없이 실행하는 행이 항상 있습니다.
      실제 omo QA: `/eni`, `/eni-style`(lime 적용 후 default 복원), `/eni-import` 목록, `/todo`는 그대로 omo로 전달
-   - [ ] 플러그인별 TSP native 화면 매핑(예: eni 상태·spell inspect를 카드로), 또는 Tern 터미널 pane에서 원래
-     omo TUI로 그 명령만 여는 fallback
+   - [x] Tern 터미널 pane에서 원래 omo TUI로 그 명령만 여는 fallback: 플러그인 명령이 rpc에서 아무것도
+     보여 주지 않으면(`ctx.ui.custom()` 화면) 아래 split에 `omo '/명령'`을 띄워 그 플러그인의 원래 화면을 엽니다.
+     별도 세션이라 설정·파일로 저장되는 결과만 공유된다는 안내를 함께 띄웁니다. 실제 QA: `/eni-style`의 "인자 없이
+     실행" 행 → pi-eni spell style 화면이 split에 열림. 플러그인마다 전용 native 카드를 만드는 것은 플러그인 코드를
+     따라가야 해서 만들지 않기로 했습니다
 3. **여러 subagent·foreground subagent 확인**
    - [x] 백그라운드가 아닌(foreground) `task` 호출을 실제 omo로 확인하고 agent 행으로 표시. 실행 중에는
      `tool_execution_update`의 progress로 `turn 2 (3 tools)` 같은 진행 상황을 agent 행 둘째 줄에 보여 주고, 끝나면
@@ -185,10 +188,15 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] Write 카드에 이미지 미리보기: `.svg`를 쓰면 그림을 코드 위에 보여 줍니다. Write는 텍스트만 쓰므로 PNG는
      이미지를 돌려주는 도구 결과(Read로 PNG를 열 때 등)의 이미지를 그 카드에 표시합니다. 실제 omo QA 통과
 5. **선택적 개선**
-   - [ ] 실제 context가 충분한 세션에서 compaction end-to-end QA
-   - [ ] fallback chain의 전체 실패 목록을 접을 수 있는 상세 block으로 표시
-   - [ ] custom message 유형별 native card 매핑
-   - [ ] resumed session의 widget·dialog 상태 복원 지원
+   - [x] 실제 context가 충분한 세션에서 compaction end-to-end QA: 큰 문서를 두 번 읽힌 뒤 `/compact` →
+     `Context compacted (125K → 19K tokens)`. 수동 `/compact`는 turn이 끝나지 않아 context meter가 그대로였던 것을
+     `compaction_end`에서 통계를 다시 읽도록 고침(13% → 2% 확인)
+   - [x] fallback chain의 전체 실패 목록(`failures`)을 접힌 section(`N models failed`)으로 표시
+   - [x] custom message: omo TUI가 보여 주는 `display: true` 메시지(loop guard 경고, terminal restore digest 등)를
+     notice로 표시하고 길면 나머지를 접습니다. 나머지는 model context라 표시하지 않음(최근 세션 200개에서 유형 집계)
+   - [x] 세션을 바꿔도(`/sessions`, `/new`, `/fork`) extension widget을 status처럼 유지. 대기 중 dialog는 P0-2의
+     `pendingDialogs` 복원으로 이미 유지되고, 새 프로세스의 widget·status는 extension이 `session_start`에서 다시 보냅니다
+     (`get_state`에는 widget 상태가 없음)
 
 ## Fixture matrix
 

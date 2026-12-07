@@ -117,7 +117,7 @@ export type PickerOutcome =
    | { type: 'model'; model: ModelRef }
    | { type: 'thinking'; level: string }
    | { type: 'command'; name: string }
-   | { type: 'run'; text: string }
+   | { type: 'run'; text: string; asTyped?: boolean }
    | { type: 'session'; path: string }
    | { type: 'list'; purpose: Exclude<ListPurpose, 'session' | 'hotkeys'>; id: string };
 
@@ -265,7 +265,8 @@ function shiftThinking(picker: ModelPicker, by: number): PickerOutcome {
 
 function chosenChoice(picker: ChoicePicker): PickerOutcome {
    if (!picker.selected) return { type: 'none' };
-   return { type: 'run', text: picker.selected === NO_ARGUMENT ? `/${picker.command}` : `/${picker.command} ${picker.selected}` };
+   if (picker.selected === NO_ARGUMENT) return { type: 'run', text: `/${picker.command}`, asTyped: true };
+   return { type: 'run', text: `/${picker.command} ${picker.selected}` };
 }
 
 function chosenModel(picker: ModelPicker): PickerOutcome {

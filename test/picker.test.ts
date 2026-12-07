@@ -90,7 +90,7 @@ describe('choice picker', () => {
       expect(pickerKey(picker, key('enter'))).toEqual({ type: 'run', text: '/eni auto' });
       const bare = choicePicker('eni', 'ENI', [{ id: 'on', label: 'on' }]);
       pickerKey(bare, key('down'));
-      expect(pickerKey(bare, key('enter'))).toEqual({ type: 'run', text: '/eni' });
+      expect(pickerKey(bare, key('enter'))).toEqual({ type: 'run', text: '/eni', asTyped: true });
    });
 });
 

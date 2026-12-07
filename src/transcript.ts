@@ -81,7 +81,7 @@ export type Block =
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
      }
-   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error' };
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error'; detail?: { head: string; lines: string[] } };
 
 export type TodoStatus = 'pending' | 'active' | 'done' | 'dropped';
 export type TodoPhase = { name: string; items: { text: string; status: TodoStatus }[] };
@@ -563,6 +563,29 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): void {
    }
 }
 
+const CUSTOM_NOTICE_LINES = 3;
+const MARKUP_TAG = /<\/?[a-z][\w:-]*(?:\s[^>]*)?>/g;
+
+/**
+ * A custom message an extension marked `display: true`, the ones omo's TUI shows (a loop-guard warning, a terminal
+ * restore digest), as a notice; a long one keeps its first line and folds the rest. Hidden ones are model context.
+ */
+function showCustomMessage(t: Transcript, message: Record<string, unknown>): void {
+   if (message.display !== true) return;
+   const raw = typeof message.content === 'string' ? message.content : (Array.isArray(message.content) ? message.content.map(part => str(record(part).text) ?? '').join('\n') : '');
+   const lines = raw.replace(MARKUP_TAG, '').trim().split('\n').map(line => line.trimEnd()).filter(Boolean);
+   if (!lines.length) return;
+   const tone = /guard|interrupt|violation/i.test(str(message.customType) ?? '') ? 'warning' : 'info';
+   const [first = '', ...rest] = lines;
+   t.blocks.push({
+      kind: 'notice',
+      id: freshId('n'),
+      tone,
+      text: lines.length > CUSTOM_NOTICE_LINES ? first : lines.join('\n'),
+      ...(lines.length > CUSTOM_NOTICE_LINES ? { detail: { head: `${rest.length} more line${rest.length === 1 ? '' : 's'}`, lines: rest } } : {}),
+   });
+}
+
 export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
    switch (event.type) {
       case 'message_start': {
@@ -570,6 +593,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          if (message.role === 'user') t.blocks.push(prompt(message.content));
          else if (message.role === 'assistant') t.blocks.push({ kind: 'reply', id: freshId('r'), parts: [], interrupted: false });
          else if (message.customType === TASK_WAKE_MESSAGE) applyTaskCompletions(t, message);
+         else if (message.role === 'custom') showCustomMessage(t, message);
          return;
       }
       case 'message_update':
@@ -637,7 +661,17 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          notice(t, `Fallback: ${str(event.from) ?? 'current model'} → ${str(event.to) ?? 'next model'} (${str(event.reason) ?? 'unknown reason'}${str(event.chainKey) ? `, ${event.chainKey}` : ''}).`, 'warning');
          return;
       case 'retry_fallback_exhausted':
-         notice(t, `Fallback exhausted (${str(event.chainKey) ?? 'chain'}): ${str(event.lastError) ?? 'all models failed.'}`, 'error');
+         {
+            const failures = Array.isArray(event.failures) ? event.failures.map(record) : [];
+            const lines = failures.map(f => `${str(f.model) ?? 'model'} (${str(f.reason) ?? 'error'}): ${str(f.error) ?? ''}`.trim());
+            t.blocks.push({
+               kind: 'notice',
+               id: freshId('n'),
+               text: `Fallback exhausted (${str(event.chainKey) ?? 'chain'}): ${str(event.lastError) ?? 'all models failed.'}`,
+               tone: 'error',
+               ...(lines.length ? { detail: { head: `${lines.length} model${lines.length === 1 ? '' : 's'} failed`, lines } } : {}),
+            });
+         }
          return;
       case 'extension_error':
          notice(t, `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`, 'warning');
@@ -726,6 +760,8 @@ export function loadMessages(t: Transcript, data: unknown): void {
          t.blocks.push(shell);
       } else if (message.customType === TASK_WAKE_MESSAGE) {
          applyTaskCompletions(t, message);
+      } else if (message.role === 'custom') {
+         showCustomMessage(t, message);
       }
    }
 }

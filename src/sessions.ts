@@ -1,4 +1,5 @@
 import { readdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { contentText } from './transcript.ts';
 
@@ -47,4 +48,24 @@ export async function listSessions(dir: string): Promise<SessionSummary[]> {
       })
    );
    return sessions.filter((session): session is SessionSummary => session !== undefined).sort((a, b) => b.at - a.at);
+}
+
+
+const taskLogPaths = new Map<string, string>();
+
+/**
+ * A subagent's task log, which omo keeps under its agent folder (the one holding `sessionFile`'s `sessions/`) at
+ * `projects/<project>/senpi-task/logs/<task id>.jsonl`; undefined until the child has written one.
+ */
+export async function readTaskLog(sessionFile: string | undefined, taskId: string): Promise<string | undefined> {
+   let path = taskLogPaths.get(taskId);
+   if (!path) {
+      const at = sessionFile?.lastIndexOf('/sessions/') ?? -1;
+      const agentDir = sessionFile && at > 0 ? sessionFile.slice(0, at) : join(homedir(), '.omo', 'agent');
+      for await (const found of new Bun.Glob(`projects/*/senpi-task/logs/${taskId}.jsonl`).scan({ cwd: agentDir, absolute: true })) path = found;
+      if (!path) return undefined;
+      taskLogPaths.set(taskId, path);
+   }
+   const file = Bun.file(path);
+   return (await file.exists()) ? file.text() : undefined;
 }

@@ -74,6 +74,8 @@ export type Block =
         took?: number;
         /** The subagents a `task` call started: one, or one per child of a `tasks: [...]` batch. */
         agents?: AgentRun[];
+        /** For `task_output`, `task_send` and `task_cancel`: the summary of the subagent the call is about. */
+        aboutAgent?: string;
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
      }
@@ -330,16 +332,63 @@ function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError
          prompt: str(spec.prompt) ?? known?.prompt,
          activity: status === 'running' ? (activityOf(lines[index] ?? '') ?? known?.activity) : undefined,
       };
-      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls)], ['tokens', num(stats.total_tokens)]] as const)
+      const live = [num(report.toolCalls), num(report.tokens)];
+      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls) ?? live[0]], ['tokens', num(stats.total_tokens) ?? live[1]]] as const)
          if (value !== undefined) run[key] = value;
       return Object.fromEntries(Object.entries(run).filter(([, value]) => value !== undefined)) as unknown as AgentRun;
    });
 }
 
-function finishTool(tool: ToolBlock, isError: boolean, content: unknown, details: unknown): void {
+/** The subagent a `task_output`, `task_send` or `task_cancel` call is about. */
+export const TASK_OPS = new Set(['task_output', 'task_send', 'task_cancel']);
+const taskRef = (args: Record<string, unknown>): string | undefined => str(args.to) ?? str(args.task_id) ?? str(args.name);
+const findRun = (t: Transcript, taskId: string | undefined): AgentRun | undefined =>
+   taskId === undefined ? undefined : t.blocks.flatMap(b => (b.kind === 'tool' && b.agents) || []).find(run => run.taskId === taskId);
+
+/** What a call on a subagent did to it: a message wakes it, a cancel stops it, a status read refreshes it. */
+function applyTaskOp(t: Transcript, tool: ToolBlock, isError: boolean, details: Record<string, unknown>): void {
+   const run = findRun(t, taskRef(tool.args));
+   if (!run || isError) return;
+   const status =
+      tool.name === 'task_cancel' ? 'cancelled' : tool.name === 'task_output' ? str(record(details.snapshot).status) : str(details.status);
+   if (status) run.status = agentStatus(status);
+   if (run.status !== 'running') delete run.activity;
+   else if (tool.name === 'task_send') run.activity = 'message received';
+}
+
+/**
+ * Live progress of a background subagent from its task log (`senpi-task/logs/<task id>.jsonl`), which omo writes
+ * as the child works but never sends over rpc: tool calls so far and the latest one.
+ */
+export function applyTaskLog(run: AgentRun, log: string): void {
+   if (run.status !== 'running') return;
+   let tools = 0;
+   let last: string | undefined;
+   for (const line of log.split('\n')) {
+      if (!line.trim()) continue;
+      let entry: Record<string, unknown>;
+      try {
+         entry = record(JSON.parse(line));
+      } catch {
+         continue;
+      }
+      if (entry.type !== 'tool_execution') continue;
+      tools++;
+      last = str(record(entry.payload).tool) ?? last;
+   }
+   if (!tools) return;
+   run.tools = tools;
+   run.activity = `${last} · ${tools} tool call${tools === 1 ? '' : 's'}`;
+}
+
+function finishTool(t: Transcript, tool: ToolBlock, isError: boolean, content: unknown, details: unknown): void {
    tool.status = isError ? 'error' : 'done';
    tool.output = clip(contentText(content));
    tool.details = details;
+   if (TASK_OPS.has(tool.name)) {
+      tool.aboutAgent = findRun(t, taskRef(tool.args))?.summary;
+      applyTaskOp(t, tool, isError, record(details));
+   }
    if (tool.name !== 'task') return;
    updateAgents(tool, record(details), isError);
    const text = contentText(content);
@@ -514,6 +563,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          tool.args = record(event.args);
          tool.status = 'running';
          tool.at = now;
+         if (TASK_OPS.has(tool.name)) tool.aboutAgent = findRun(t, taskRef(tool.args))?.summary;
          return;
       }
       case 'tool_execution_update': {
@@ -527,7 +577,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          const tool = findTool(t, str(event.toolCallId) ?? '');
          if (!tool) return;
          const result = record(event.result);
-         finishTool(tool, event.isError === true, result.content, result.details);
+         finishTool(t, tool, event.isError === true, result.content, result.details);
          if (tool.status === 'error' && t.aborting) tool.status = 'cancelled';
          if (tool.at !== undefined) tool.took = now - tool.at;
          return;
@@ -641,7 +691,7 @@ export function loadMessages(t: Transcript, data: unknown): void {
       } else if (message.role === 'toolResult') {
          const tool = findTool(t, str(message.toolCallId) ?? '');
          if (!tool) continue;
-         finishTool(tool, message.isError === true, message.content, message.details);
+         finishTool(t, tool, message.isError === true, message.content, message.details);
          const ended = timestamp(message.timestamp);
          if (ended !== undefined) {
             if (tool.at !== undefined) tool.took = Math.max(0, ended - tool.at);

@@ -213,6 +213,18 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
             open: true,
          };
       }
+      case 'task_output':
+      case 'task_send':
+      case 'task_cancel': {
+         const message = block.name === 'task_send' ? str(args.message) : undefined;
+         return {
+            title: TASK_OP_TITLE[block.name] ?? capitalize(block.name),
+            target: block.aboutAgent ?? str(args.to) ?? str(args.task_id) ?? str(args.name),
+            targetKind: 'text',
+            body: message ? [node('md', { key: 'message', text: message }), ...outputBody(block)] : outputBody(block),
+            preview: 'children',
+         };
+      }
       default: {
          const first = Object.values(args).find(v => typeof v === 'string' && v !== '');
          return {
@@ -225,6 +237,8 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
       }
    }
 }
+
+const TASK_OP_TITLE: Record<string, string> = { task_output: 'Subagent status', task_send: 'Message to subagent', task_cancel: 'Cancel subagent' };
 
 const ICON_NAME: Record<string, string> = { web_search: 'web', websearch: 'web', webfetch: 'fetch', web_fetch: 'fetch' };
 

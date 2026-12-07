@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { RpcEvent } from '../src/rpc.ts';
-import { applyEvent, applyUiRequest, emptyTranscript, finishShell, loadMessages, shellBlock, type Transcript } from '../src/transcript.ts';
+import { applyEvent, applyTaskLog, applyUiRequest, emptyTranscript, finishShell, loadMessages, shellBlock, type Transcript } from '../src/transcript.ts';
 
 const feed = (t: Transcript, events: object[], start = 1000): void => {
    events.forEach((event, i) => applyEvent(t, event as RpcEvent, start + i * 100));
@@ -273,6 +273,37 @@ describe('subagents', () => {
             result: 'sub-ok',
          },
       ]);
+   });
+
+   test('a background child shows progress from its task log, and calls on it name it and change its state', () => {
+      const t = emptyTranscript();
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'k1', toolName: 'task', args: { prompt: 'sleep', task_summary: 'slow sleeper', run_in_background: true } },
+         { type: 'tool_execution_end', toolCallId: 'k1', isError: false, result: { content: [], details: { task_id: 'st_s', status: 'running' } } },
+      ]);
+      const run = t.blocks[0]?.kind === 'tool' ? t.blocks[0].agents?.[0] : undefined;
+      if (!run) throw new Error('expected the agent row');
+      const log = [
+         { type: 'transition_applied', payload: { status: 'running' } },
+         { type: 'tool_execution', payload: { tool: 'todo', is_error: false } },
+         { type: 'tool_execution', payload: { tool: 'bash', is_error: false } },
+      ];
+      applyTaskLog(run, `${log.map(entry => JSON.stringify(entry)).join('\n')}\n{"type":"tool_exec`);
+      expect([run.tools, run.activity]).toEqual([2, 'bash · 2 tool calls']);
+
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'k2', toolName: 'task_send', args: { to: 'st_s', message: 'hurry up' } },
+         { type: 'tool_execution_end', toolCallId: 'k2', isError: false, result: { content: [{ type: 'text', text: 'Delivered' }], details: { kind: 'steered', status: 'running' } } },
+      ]);
+      expect(t.blocks[1]).toMatchObject({ name: 'task_send', aboutAgent: 'slow sleeper' });
+      expect(run.activity).toBe('message received');
+      feed(t, [
+         { type: 'tool_execution_start', toolCallId: 'k3', toolName: 'task_cancel', args: { task_id: 'st_s' } },
+         { type: 'tool_execution_end', toolCallId: 'k3', isError: false, result: { content: [{ type: 'text', text: 'Cancelled' }], details: {} } },
+      ]);
+      expect([run.status, run.activity]).toEqual(['aborted', undefined]);
+      applyTaskLog(run, JSON.stringify(log[1]));
+      expect(run.tools).toBe(2);
    });
 
    test('a foreground task answers in its own result, timed from its run stats', () => {

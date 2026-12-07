@@ -43,15 +43,18 @@ async function say(text: string, thought?: string): Promise<void> {
    emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] } });
 }
 
-async function tool(name: string, args: Json, result: { text: string; details?: Json; isError?: boolean; partial?: string[] }): Promise<void> {
+type Partial = string | { text: string; details: Json };
+
+async function tool(name: string, args: Json, result: { text: string; details?: Json; isError?: boolean; partial?: Partial[] }): Promise<void> {
    const toolCallId = `call-${++call}`;
    emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
    emit({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_end', toolCall: { type: 'toolCall', id: toolCallId, name, arguments: args } } });
    emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse' } });
    emit({ type: 'tool_execution_start', toolCallId, toolName: name, args });
-   for (const text of result.partial ?? []) {
+   for (const part of result.partial ?? []) {
       await pause();
-      emit({ type: 'tool_execution_update', toolCallId, toolName: name, partialResult: { content: [{ type: 'text', text }] } });
+      const { text, details } = typeof part === 'string' ? { text: part, details: undefined } : part;
+      emit({ type: 'tool_execution_update', toolCallId, toolName: name, partialResult: { content: [{ type: 'text', text }], details } });
    }
    await pause();
    emit({
@@ -102,7 +105,27 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
          });
       await start('Audit the retry call sites', 'quick', 'st_fake1');
       await start('Draft the migration plan', 'deep-low', 'st_fake2');
-      await say('Two subagents are running; I will report when they finish.');
+      await tool('task_send', { to: 'st_fake2', message: 'Keep the plan to **one page**.' }, { text: 'Delivered to st_fake2 as steer.', details: { kind: 'steered', task_id: 'st_fake2', status: 'running' } });
+      await tool('task_cancel', { task_id: 'st_fake2' }, { text: 'Cancelled st_fake2.', details: { task_id: 'st_fake2', status: 'cancelled' } });
+      const child = (task_id: string, task_summary: string, status: string) => ({ task_id, task_summary, category: 'quick', resolved_model: { display: 'Claude Haiku 5.5' }, status });
+      const progress = (a: string, b: string) => ({
+         text: `1. lint · ${a}\n2. types · ${b}`,
+         details: {
+            status: 'running',
+            progress: { activity: `lint · category:quick(haiku) · ${a} · running\ntypes · category:quick(haiku) · ${b} · running` },
+            items: [child('st_fake3', 'Lint the workspace', 'running'), child('st_fake4', 'Check the types', 'running')],
+         },
+      });
+      await tool(
+         'task',
+         { run_in_background: false, tasks: [{ prompt: 'Lint', task_summary: 'Lint the workspace', category: 'quick' }, { prompt: 'Types', task_summary: 'Check the types', category: 'quick' }] },
+         {
+            partial: [progress('turn 1 (1 tool)', 'starting'), progress('turn 2 (3 tools)', 'turn 1 (2 tools)'), progress('turn 3 (5 tools)', 'turn 2 (4 tools)')],
+            text: 'Batch completed.\n1. st_fake3 (completed): No lint errors.\n\n[task_id: st_fake3 - continue with task_send(to="st_fake3", message="...")]\n2. st_fake4 (failed): `tsc` found **2** errors.\n\n[task_id: st_fake4 - continue with task_send(to="st_fake4", message="...")]',
+            details: { task_id: 'st_fake3', status: 'completed', items: [{ task_id: 'st_fake3', status: 'completed' }, { task_id: 'st_fake4', status: 'failed' }] },
+         }
+      );
+      await say('One background subagent is still running; the lint and type checks are done.');
       emit({ type: 'agent_settled' });
       await pause(3000);
       emit({

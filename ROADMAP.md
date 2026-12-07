@@ -160,10 +160,12 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 1. **Subagent 상세 표시**
    - 백그라운드 `task` 하나는 실제 omo로 확인됨: 실행 중 agent 행, 끝나면 ✓와 도구 호출 수·토큰·걸린
      시간·최종 답, `--continue` 후 복원
-   - [ ] subagent 내부 진행 과정(어떤 도구를 쓰는지)을 실행 중에 보여주기. 지금은 끝난 뒤 통계만 표시
-   - [ ] `task_send`, `task_output`, `task_cancel` 전용 표시: 어느 agent 행에 대한 조작인지 잇고, 취소된
-     child는 agent 행을 취소 상태로 바꾸기
-   - [ ] subagent 시나리오를 fake omo fixture(`agents`)에 추가: foreground, batch, 취소, 실패
+   - [x] subagent 내부 진행 과정을 실행 중에 표시. foreground는 `tool_execution_update`의 progress를, background는
+     omo가 rpc로 보내지 않으므로 omo가 쓰는 task log(`projects/<project>/senpi-task/logs/<task id>.jsonl`)를 1.5초마다
+     읽어 `bash · 3 tool calls`처럼 마지막 도구와 호출 수를 agent 행 둘째 줄에 보여 줍니다
+   - [x] `task_send`, `task_output`, `task_cancel` 전용 카드: 대상 agent의 요약을 제목 옆에 보여 주고, 보낸 메시지를
+     표시하며, 취소된 child는 agent 행을 취소 상태(■)로, 상태 조회는 그 결과로 바꿉니다
+   - [x] subagent 시나리오를 fake omo fixture(`agents`)에 추가: background, steer, 취소, foreground batch(성공·실패)
 2. **알 수 없는 fire-and-forget UI 정보 보존**
    - [ ] 모르는 fire-and-forget UI request의 내용을 notice 또는 debug block으로 남기기
    - [ ] 지원 상태 표와 fixture matrix 자동 동기화 검토
@@ -193,7 +195,7 @@ Tern composer에 시나리오 이름을 입력합니다.
 | 시나리오 | 검증 범위 |
 | --- | --- |
 | `tools` | todo, read, grep, edit, write, eval, bash, web search |
-| `agents` | background task 시작·완료·통계 |
+| `agents` | background task 시작·완료·통계, `task_send`·`task_cancel`, foreground batch 진행·성공·실패 |
 | `ask` | select, confirm, input dialog |
 | `errors` | notify, extension error, retry start, failed tool |
 | `stream` | thinking, Markdown 표, fenced code, 목록 |

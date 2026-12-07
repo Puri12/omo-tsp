@@ -83,7 +83,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `read` output | Supported | File path and content appear in an expandable Read card | None known |
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
-| Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress for foreground runs, tools, tokens, duration and result | A background child's inner progress and `task_send`/`task_output`/`task_cancel` views are on the [roadmap](ROADMAP.md) |
+| Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
 | Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer; a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | Advanced multi-field editor flows are simplified |
 | Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are shown as notices, not a dedicated graph |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |

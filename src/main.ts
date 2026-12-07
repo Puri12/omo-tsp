@@ -25,7 +25,7 @@ import {
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
-import { listSessions } from './sessions.ts';
+import { listSessions, readTaskLog } from './sessions.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
@@ -33,6 +33,7 @@ import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from '.
 import {
    applyEvent,
    applySessionStats,
+   applyTaskLog,
    applyUiRequest,
    emptyTranscript,
    loadMessages,
@@ -62,6 +63,8 @@ const FRAME_MS = 16;
 const UNDO_DEPTH = 100;
 /** How long the `@` file list is reused before the project is listed again. */
 const FILES_FRESH_MS = 10_000;
+/** How often a running background subagent's task log is read for its progress. */
+const TASK_LOG_MS = 1500;
 
 const args = process.argv.slice(2);
 const command = process.env.OMO_TSP_COMMAND ?? 'omo';
@@ -326,6 +329,17 @@ if (!session) {
       schedule();
    };
    if (resume && ready) openSessionPicker().catch(report('Listing sessions'));
+
+   /** A background subagent reports nothing over rpc while it works, so its task log is read instead. */
+   const followTaskLogs = async (): Promise<void> => {
+      const runs = transcript.blocks.flatMap(b => (b.kind === 'tool' && b.status !== 'running' && b.agents?.filter(run => run.status === 'running')) || []);
+      for (const run of runs) {
+         const log = await readTaskLog(sessionFile, run.taskId);
+         if (log) applyTaskLog(run, log);
+      }
+      if (runs.length) schedule();
+   };
+   const taskLogTimer = setInterval(() => followTaskLogs().catch(report('Reading subagent progress')), TASK_LOG_MS);
 
    const replaceSession = async (open: (omo: OmoRpc) => Promise<unknown>): Promise<void> => {
       if (!rpc || exited) return;
@@ -745,6 +759,7 @@ if (!session) {
    }
 
    clearTimeout(timer);
+   clearInterval(taskLogTimer);
    process.stdout.write(DISABLE_PASTE_EVENTS + CLEAR_STATUS);
    rpc?.dispose();
    await session.close();

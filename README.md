@@ -58,6 +58,30 @@ primitives instead of being flattened into text.
 | pasted images (Tern's paste over OSC 5522) | `attachment` pills in the composer (× removes), sent with the prompt as images and shown as thumbnails in your message |
 | pi-eni's status pill (`▐ AUTO ▌`) | a toned chip in the composer bar |
 
+## Formatting support
+
+Assistant replies use Tern's native Markdown renderer. This is the format support available in the
+transcript and file/tool cards:
+
+| Format | Support | Rendered as |
+| --- | --- | --- |
+| Plain text and paragraphs | Full | Readable assistant text with paragraph breaks |
+| Headings | Full | Markdown heading hierarchy |
+| Bold, italic and inline code | Full | Styled inline text and monospace code |
+| Fenced code blocks | Full | Expandable syntax-highlighted code cards |
+| Unordered and ordered lists | Full | Bulleted or numbered lists |
+| Blockquotes | Full | Quoted text block |
+| Links | Full | Clickable Markdown links |
+| Markdown tables | Full | Native table with header and row alignment |
+| Tool output and logs | Full | Expandable ANSI or code output inside tool cards |
+| Edit diffs | Full | Word-level diff with added/removed counts |
+| Written files | Full | File-path code card with expandable content |
+| SVG files by relative path | Supported | Inline image preview; SVG text depends on Tern's SVG renderer |
+| PNG, JPEG and WebP images | Full | Inline image with zoom action |
+| Pasted images | Full | Composer attachment pill, then thumbnail in the prompt |
+
+Markdown rendering is delegated to Tern so omo-tsp stays consistent with the rest of the Tern surface.
+
 Every node carries omp's role vocabulary (`omp.user`, `omp.assistant`, `omp.thinking`, `omp.tool.<name>`,
 `omp.run`, `omp.editor`, `omp.composer.*`, `omp.welcome`, `omp.turn.usage`), so Tern's built-in omp
 stylesheets draw omo with omp's look: the composer card with its model chip, context meter and send button,

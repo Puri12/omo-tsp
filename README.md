@@ -1,5 +1,7 @@
 # omo-tsp
 
+한국어 문서: [README.ko.md](README.ko.md)
+
 > A native Tern chat surface for [omo](https://omo.dev), powered by the Tern Surface Protocol.
 
 ![omo-tsp architecture](docs/architecture.svg)

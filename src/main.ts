@@ -6,12 +6,13 @@ import pkg from '../package.json' with { type: 'json' };
 import { editDraft, type Editable } from './draft.ts';
 import {
    commandPicker,
-   commandQuery,
+   commandToken,
+   completeCommand,
    modelPicker,
    PICKER_ID,
    pickerEvent,
    pickerKey,
-   setCommandQuery,
+   setCommandToken,
    type Picker,
    type PickerOutcome,
    choicePicker,
@@ -318,17 +319,17 @@ if (!session) {
    };
 
    const syncCommandPicker = async (): Promise<void> => {
-      const query = commandQuery(draft.text);
-      if (query === undefined) commandPickerDismissed = false;
-      if (query === undefined || commandPickerDismissed || !rpc) {
+      const token = commandToken(draft.text, draft.cursor);
+      if (token === undefined) commandPickerDismissed = false;
+      if (token === undefined || commandPickerDismissed || !rpc) {
          if (picker?.kind === 'command') picker = undefined;
          return;
       }
-      if (picker?.kind === 'command') return setCommandQuery(picker, query);
-      if (picker) return;
+      if (picker?.kind === 'command' && picker.token.inline === token.inline) return setCommandToken(picker, token);
+      if (picker && picker.kind !== 'command') return;
       commands ??= await rpc.getCommands();
-      const current = commandQuery(draft.text);
-      if (current !== undefined && !commandPickerDismissed && !picker) picker = commandPicker(commands, current);
+      const current = commandToken(draft.text, draft.cursor);
+      if (current !== undefined && !commandPickerDismissed && (!picker || picker.kind === 'command')) picker = commandPicker(commands, current);
       schedule();
    };
 
@@ -355,13 +356,14 @@ if (!session) {
             pickedThinking = outcome.level;
             rpc?.setThinkingLevel(outcome.level).catch(report('Changing the thinking level'));
             return;
-         case 'command':
+         case 'command': {
+            const token = picker?.kind === 'command' ? picker.token : commandToken(draft.text, draft.cursor);
             picker = undefined;
             commandPickerDismissed = true;
             remember(COMPOSER_ID, draft);
-            draft.text = `/${outcome.name} `;
-            draft.cursor = draft.text.length;
+            Object.assign(draft, token ? completeCommand(draft.text, token, outcome.name) : { text: `/${outcome.name} `, cursor: outcome.name.length + 2 });
             return;
+         }
          case 'run':
             send(outcome.text);
             return;

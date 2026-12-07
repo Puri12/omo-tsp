@@ -26,6 +26,15 @@ export interface CommandPicker {
    items: PickItem[];
    query: string;
    selected?: string;
+   token: CommandToken;
+}
+
+/** The `/word` being typed at the cursor; `inline` when text comes before it in the draft. */
+export interface CommandToken {
+   query: string;
+   start: number;
+   end: number;
+   inline: boolean;
 }
 
 export interface ChoicePicker {
@@ -101,10 +110,25 @@ const MAX_SHOWN = 200;
 
 export const modelKey = (model: ModelRef): string => `${model.provider}/${model.id}`;
 
+/**
+ * Rows matching every typed word in their label or detail, ranked: a name starting with the first word, then a
+ * word of the name starting with it, then the name containing it, then a match in the detail only.
+ */
 export function shown(picker: Picker): PickItem[] {
    const words = picker.query.toLowerCase().split(/\s+/).filter(Boolean);
-   return picker.items
-      .filter(item => words.every(word => `${item.label} ${item.detail ?? ''}`.toLowerCase().includes(word)))
+   const matches = picker.items.filter(item => words.every(word => `${item.label} ${item.detail ?? ''}`.toLowerCase().includes(word)));
+   const first = words[0];
+   if (!first) return matches.slice(0, MAX_SHOWN);
+   const rank = (item: PickItem): number => {
+      const name = item.label.toLowerCase().replace(/^[/$](skill:)?/, '');
+      if (name.startsWith(first)) return 0;
+      if (name.split(/[-:_./]/).some(part => part.startsWith(first))) return 1;
+      return name.includes(first) ? 2 : 3;
+   };
+   return matches
+      .map((item, at) => ({ item, at, rank: rank(item) }))
+      .sort((a, b) => a.rank - b.rank || a.at - b.at)
+      .map(row => row.item)
       .slice(0, MAX_SHOWN);
 }
 
@@ -124,17 +148,30 @@ export function modelPicker(models: unknown, current: ModelRef | undefined, leve
    return { kind: 'model', items, query: '', cursor: 0, selected: currentKey ?? items[0]?.id, current: currentKey, levels, thinking };
 }
 
-export function commandPicker(commands: unknown, query: string): CommandPicker {
+/**
+ * The command picker for a `/word` token. At the start of the draft it offers every command; later in a sentence
+ * only skills, because omo expands a command only at the start of a prompt and a skill mid-sentence only as
+ * `$skill:name`.
+ */
+export function commandPicker(commands: unknown, token: CommandToken): CommandPicker {
    const list = Array.isArray((commands as { commands?: unknown } | null)?.commands) ? ((commands as { commands: unknown[] }).commands) : [];
    const items = list.flatMap(raw => {
       const command = raw as { name?: unknown; description?: unknown; source?: unknown };
       if (typeof command.name !== 'string') return [];
       const name = command.source === 'skill' && !command.name.startsWith('skill:') ? `skill:${command.name}` : command.name;
-      return [{ id: name, label: `/${name}`, detail: typeof command.description === 'string' ? command.description : undefined }];
+      if (token.inline && !name.startsWith('skill:')) return [];
+      return [{ id: name, label: token.inline ? `$${name}` : `/${name}`, detail: typeof command.description === 'string' ? command.description : undefined }];
    });
-   const picker: CommandPicker = { kind: 'command', items: [...LOCAL_COMMANDS, ...items], query };
+   const picker: CommandPicker = { kind: 'command', items: token.inline ? items : [...LOCAL_COMMANDS, ...items], query: token.query, token };
    reselect(picker);
    return picker;
+}
+
+/** What choosing `name` in the command picker turns the draft into: the token replaced, the rest kept. */
+export function completeCommand(text: string, token: CommandToken, name: string): { text: string; cursor: number } {
+   const inserted = `${token.inline ? '$' : '/'}${name} `;
+   const rest = text.slice(token.end).replace(/^\s+/, '');
+   return { text: `${text.slice(0, token.start)}${inserted}${rest}`, cursor: token.start + inserted.length };
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -154,14 +191,17 @@ export function sessionPicker(sessions: readonly SessionSummary[], current: stri
    return { kind: 'session', items, query: '', cursor: 0, selected: current ?? items[0]?.id, current };
 }
 
-/** The command picker follows the draft: it shows while the draft is one `/word` being typed. */
-export function commandQuery(draft: string): string | undefined {
-   const match = /^\/(\S*)$/.exec(draft);
-   return match ? (match[1] ?? '') : undefined;
+/** The command picker follows the cursor: it shows while the word ending at the cursor is a `/word`. */
+export function commandToken(text: string, cursor: number): CommandToken | undefined {
+   const match = /(^|\s)\/(\S*)$/.exec(text.slice(0, cursor));
+   if (!match || (cursor < text.length && !/\s/.test(text[cursor] ?? ''))) return undefined;
+   const start = match.index + (match[1] ?? '').length;
+   return { query: match[2] ?? '', start, end: cursor, inline: text.slice(0, start).trim() !== '' };
 }
 
-export function setCommandQuery(picker: CommandPicker, query: string): void {
-   picker.query = query;
+export function setCommandToken(picker: CommandPicker, token: CommandToken): void {
+   picker.token = token;
+   picker.query = token.query;
    reselect(picker);
 }
 

@@ -86,12 +86,12 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] `--continue`·`/sessions`로 다시 열어도 `bashExecution` 기록에서 복원
    - 실제 omo QA: `!echo SHARED-…`, `!!echo HIDDEN-…` 뒤 모델에게 물었더니 SHARED만 보인다고 답함.
      10초 루프는 4초째에 Esc로 취소됨
-4. **문장 중간의 `/` 명령**
-   - 지금 `/` picker는 입력 전체가 `/단어` 하나일 때만 열림(`commandQuery`). 골라도 입력 전체가 `/명령 `으로 바뀜
-   - omo는 앞자리 `/skill:name`과 문장 중간 `$skill:name`만 펼치므로, 문장 중간에 쓴 `/skill:git`은
-     그냥 글자로 가고 skill이 붙지 않음
-   - [ ] 커서 위치의 `/단어`에서도 picker 열기
-   - [ ] 문장 중간에서 고른 skill은 커서 위치에 `$skill:name`으로 넣기, 명령은 앞자리에서만 허용
+4. **문장 중간의 `/` 명령** (완료)
+   - [x] 커서 위치의 `/단어`에서 picker 열기(`commandToken`). 고르면 그 단어만 바꾸고 나머지 입력은 유지
+   - [x] 문장 중간에서는 skill만 보여주고 `$skill:name`으로 넣음. 일반 명령은 앞자리에서만 보임
+   - [x] 목록 정렬: 이름이 입력으로 시작하는 항목 → 이름의 단어가 시작하는 항목 → 이름에 포함 → 설명에만 포함
+   - 실제 omo QA: 문장 끝에 `/gi`를 치면 `$skill:git`이 맨 위에 뜨고, Tab으로 넣은 뒤 보내면 omo가 git
+     skill을 펼쳐(`skill-instruction name="git"`) 모델이 SKILL-SEEN으로 답함
 5. **pi 플러그인 화면 명령이 조용히 아무것도 안 함**
    - pi 플러그인이 TUI 전용 `ctx.ui.custom()`으로 화면을 띄우면 omo rpc 모드에서는 `undefined`가 돌아와
      그 명령이 아무 일도 안 하거나 기본값으로 처리됨(omo rpc 한계)

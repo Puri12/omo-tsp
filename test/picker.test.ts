@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { Key } from '@stencil-hq/tern';
-import { choicePicker, commandPicker, commandQuery, modelPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
+import { choicePicker, commandPicker, commandToken, completeCommand, modelPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
+
+const lead = (query: string) => ({ query, start: 0, end: query.length + 1, inline: false });
 
 const key = (name: string, extra: Partial<Key> = {}): Key =>
    ({ name, ctrl: false, alt: false, shift: false, meta: false, ...extra }) as Key;
@@ -14,15 +16,41 @@ const commands = {
 };
 
 describe('command picker', () => {
-   test('opens only while the draft is a single slash word', () => {
-      expect(commandQuery('/go')).toBe('go');
-      expect(commandQuery('/')).toBe('');
-      expect(commandQuery('/goal ship it')).toBeUndefined();
-      expect(commandQuery('hello /go')).toBeUndefined();
+   test('opens on the /word ending at the cursor, at the start of the draft or mid-sentence', () => {
+      expect(commandToken('/go', 3)).toEqual({ query: 'go', start: 0, end: 3, inline: false });
+      expect(commandToken('/', 1)).toEqual({ query: '', start: 0, end: 1, inline: false });
+      expect(commandToken('/goal ship it', 13)).toBeUndefined();
+      expect(commandToken('commit this /gi please', 15)).toEqual({ query: 'gi', start: 12, end: 15, inline: true });
+      expect(commandToken('commit this /git', 13)).toBeUndefined();
+      expect(commandToken('a/b', 3)).toBeUndefined();
+   });
+
+   test('mid-sentence it offers only skills and inserts them as $skill:name, keeping the rest of the draft', () => {
+      const token = commandToken('commit this /g please', 14);
+      if (!token) throw new Error('expected a token');
+      const picker = commandPicker(commands, token);
+      expect(shown(picker).map(item => item.label)).toEqual(['$skill:git']);
+      expect(completeCommand('commit this /g please', token, 'skill:git')).toEqual({ text: 'commit this $skill:git please', cursor: 23 });
+      expect(completeCommand('/go and more', lead('go'), 'goal')).toEqual({ text: '/goal and more', cursor: 6 });
+   });
+
+   test('a name starting with the typed word ranks first, a mere mention in the description last', () => {
+      const picker = commandPicker(
+         {
+            commands: [
+               { name: 'omarchy', description: 'plugins and keybindings', source: 'skill' },
+               { name: 'reverse-engineer-anything', description: 'binaries', source: 'skill' },
+               { name: 'pi-git-tools', description: 'tools', source: 'skill' },
+               ...commands.commands,
+            ],
+         },
+         lead('gi')
+      );
+      expect(shown(picker).map(item => item.label)).toEqual(['/skill:git', '/skill:pi-git-tools', '/skill:reverse-engineer-anything', '/skill:omarchy']);
    });
 
    test('filters by the typed word, names skills as skill commands, and completes the selection', () => {
-      const picker = commandPicker(commands, 'g');
+      const picker = commandPicker(commands, lead('g'));
       expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git']);
       expect(pickerKey(picker, key('down'))).toEqual({ type: 'none' });
       expect(pickerKey(picker, key('tab'))).toEqual({ type: 'command', name: 'skill:git' });
@@ -61,7 +89,7 @@ describe('session picker', () => {
    });
 
    test('the command picker offers the sessions commands omo-tsp runs itself', () => {
-      expect(shown(commandPicker(commands, 'session')).map(item => item.label)).toEqual(['/sessions', '/new']);
+      expect(shown(commandPicker(commands, lead('session'))).map(item => item.label)).toEqual(['/sessions', '/new']);
    });
 });
 

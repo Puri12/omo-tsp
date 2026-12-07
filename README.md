@@ -98,7 +98,8 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
-| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion |
+| `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
+| Composer extras | Not supported | Plain text, paste, `/` commands and `!command` | `@` file search, Tab path completion |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
 | pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
 
@@ -117,7 +118,8 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: steer and follow-up queue with the queued-message list
 - Complete: no dialog is answered on your behalf
 - Complete: `!command` and `!!command`
-- Remaining: composer extras (mid-sentence `/` commands, `@` file search)
+- Complete: `/` commands and `$skill:name` mid-sentence
+- Remaining: composer extras (`@` file search, Tab path completion)
 - Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
 - Remaining: Tern/shell integration items
 

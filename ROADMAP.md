@@ -92,11 +92,14 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [x] 목록 정렬: 이름이 입력으로 시작하는 항목 → 이름의 단어가 시작하는 항목 → 이름에 포함 → 설명에만 포함
    - 실제 omo QA: 문장 끝에 `/gi`를 치면 `$skill:git`이 맨 위에 뜨고, Tab으로 넣은 뒤 보내면 omo가 git
      skill을 펼쳐(`skill-instruction name="git"`) 모델이 SKILL-SEEN으로 답함
-5. **pi 플러그인 화면 명령이 조용히 아무것도 안 함**
-   - pi 플러그인이 TUI 전용 `ctx.ui.custom()`으로 화면을 띄우면 omo rpc 모드에서는 `undefined`가 돌아와
-     그 명령이 아무 일도 안 하거나 기본값으로 처리됨(omo rpc 한계)
-   - [ ] `custom()`을 쓰는 플러그인 명령 목록 조사(현재 설치된 pi 플러그인 기준)
-   - [ ] 그런 명령을 실행하면 "이 명령은 omo TUI 화면이 필요함" notice를 띄우기(전체 지원은 P1)
+5. **pi 플러그인 화면 명령이 조용히 아무것도 안 함** (완료)
+   - [x] 조사: `~/.omo/agent/extensions`에서 `ctx.ui.custom()`을 쓰는 것은 pi-eni의 `showPicker`뿐이고, 인자 없는
+     `/eni`와 `/eni-style`이 이것을 부름. 둘 다 omo-tsp의 선택 picker가 이미 대신함
+   - [x] 일반화된 안내: omo가 확장 명령을 실행(`command_invocation`)했는데 prompt 응답이 올 때까지 아무것도
+     보여주지 않으면 "이 명령은 omo 터미널 화면이 필요할 수 있음" notice를 띄움. omo가 두 이벤트 사이에 명령의
+     출력을 보낸다는 순서를 실제 rpc로 확인함
+   - QA: fake omo `/screen-only`(출력 없음)는 안내가 뜨고 `/notify-me`(출력 있음)는 안 뛸. 실제 omo에서
+     `/eni status`는 결과만 보이고 안내가 잘못 뜨지 않음
 
 ### P1 — 기능을 쓸 수 없음
 

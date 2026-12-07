@@ -224,6 +224,8 @@ createInterface({ input: process.stdin }).on('line', line => {
                { name: 'todo', description: 'Show or edit the todo list', source: 'extension' },
                { name: 'goal', description: 'Set a goal for this thread', source: 'extension' },
                { name: 'handoff', description: 'Write a handoff note', source: 'extension' },
+               { name: 'screen-only', description: 'Opens a terminal-only picker (shows nothing over rpc)', source: 'extension' },
+               { name: 'notify-me', description: 'Shows a notice', source: 'extension' },
                { name: 'git', description: 'Commit, push, rebase', source: 'skill' },
             ],
          });
@@ -239,10 +241,18 @@ createInterface({ input: process.stdin }).on('line', line => {
          return emit({ type: 'thinking_level_changed', level: thinking });
       case 'abort':
          return respond(request.id, 'abort');
-      case 'prompt':
+      case 'prompt': {
+         // Extension commands run in place, as omo's do: `command_invocation`, what the command shows, then the answer.
+         const command = /^\/(screen-only|notify-me)\b/.exec(String(request.message))?.[1];
+         if (command) {
+            emit({ type: 'command_invocation', command: { name: command, source: 'extension', syntax: 'slash' } });
+            if (command === 'notify-me') emit({ type: 'extension_ui_request', id: `n-${++call}`, method: 'notify', message: 'notify-me ran', notifyType: 'info' });
+            return respond(request.id, 'prompt', { disposition: 'handled' });
+         }
          respond(request.id, 'prompt', { disposition: 'started' });
          void runPrompt(String(request.message));
          return;
+      }
       case 'extension_ui_response':
          answers.get(String(request.id))?.(request);
          answers.delete(String(request.id));

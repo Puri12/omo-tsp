@@ -98,6 +98,8 @@ if (!session) {
    let focused: string | null | undefined;
    let title: string | undefined;
    let lastTurn: TurnEnd | undefined;
+   /** The extension command omo just resolved, and whether it showed anything before its prompt answered. */
+   let commandShown: { name: string; answered: boolean } | undefined;
    let reportedStatus: string | undefined;
    let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -203,6 +205,8 @@ if (!session) {
    if (rpc) {
       const omo = rpc;
       omo.onEvent = event => {
+         if (event.type === 'command_invocation') commandShown = { name: String((event.command as { name?: unknown } | undefined)?.name ?? ''), answered: false };
+         else if (commandShown && event.type !== 'queue_update') commandShown.answered = true;
          if (event.type === 'extension_ui_request') {
             applyUiRequest(transcript, event);
             if (event.method === 'set_editor_text') {
@@ -427,7 +431,16 @@ if (!session) {
          return true;
       }
       const delivery = !transcript.working ? 'now' : later ? 'followUp' : 'steer';
-      rpc.prompt(trimmed, delivery, images).catch(report('Sending the prompt'));
+      rpc.prompt(trimmed, delivery, images)
+         .then(() => {
+            // An extension command that showed nothing most likely opened a terminal-only screen (`ctx.ui.custom()`),
+            // which omo's rpc mode cannot draw: say so instead of leaving the person with silence.
+            if (commandShown && !commandShown.answered)
+               notice(transcript, `/${commandShown.name} showed nothing here. It may need omo's terminal screen, which omo-tsp cannot draw; run it with an argument, or in the plain \`omo\` TUI.`, 'warning');
+            commandShown = undefined;
+            schedule();
+         })
+         .catch(report('Sending the prompt'));
       return true;
    };
 

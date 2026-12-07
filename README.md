@@ -101,7 +101,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
 | Composer extras | Not supported | Plain text, paste, `/` commands and `!command` | `@` file search, Tab path completion |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
-| pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
+| pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker; an extension command that shows nothing gets a notice that it may need omo's terminal screen | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
 
 ## Progress
 

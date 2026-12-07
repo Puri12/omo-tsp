@@ -136,6 +136,12 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       const named = await ui('input', { title: 'Name the new setting', prefill: 'retryPolicy' });
       await say(`You chose **${String(picked.value ?? 'nothing')}**, confirmed: \`${String(confirmed.confirmed ?? false)}\`, name: \`${String(named.value ?? '')}\`.`);
    },
+   async unsupported() {
+      emit({ type: 'extension_ui_request', id: `ff-${++call}`, method: 'setFooter', title: 'Footer', message: 'Build 42 ready' });
+      const empty = await ui('select', { title: 'Pick a branch', options: [] });
+      const custom = await ui('pickDate', { title: 'When should I deploy?', message: 'Pick a day for the rollout.', timeout: 60000 });
+      await say(`empty select: \`${JSON.stringify(empty)}\`, pickDate: \`${JSON.stringify(custom)}\`. UNSUPPORTED-DONE`);
+   },
    async errors() {
       ui('notify', { message: 'Memory sync is slow today.', notifyType: 'warning' });
       emit({ type: 'extension_error', extensionPath: '<builtin:websearch>', error: 'Search provider returned 429' });

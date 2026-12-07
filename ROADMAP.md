@@ -70,13 +70,14 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
    - [ ] 대기 메시지 텍스트 직접 고치기(`edit_queued_message`): 지금은 Alt+Up으로 되돌려 고친 뒤 다시 보내는 방식
    - 실제 omo QA: steer는 진행 중인 턴에, follow-up은 턴이 끝난 뒤 순서대로 전달됨. Alt+Up과 Esc로 되돌린
      메시지는 omo에 전달되지 않고 입력창에 남음. × 버튼 클릭은 단위 테스트와 rpc 계약으로만 확인
-2. **모르는 질문 창의 자동 "취소"**
-   - 지금은 select, confirm, input, editor 외의 질문 창이나 선택지가 빈 select가 오면 omo-tsp가 사용자
-     대신 바로 "취소"로 답함. 확장은 사용자가 거절한 것으로 처리하고, 새 종류의 권한 확인 창이면 도구
-     실행이 막힐 수 있음
-   - [ ] 모르는 질문 창을 제목·메시지·필드를 그대로 보여주는 일반 질문 창으로 표시하고 사용자가 답하게 하기
-   - [ ] 표시할 수 없을 때만 취소하고, 취소했다는 notice를 transcript에 남기기
-   - [ ] 질문 창 method별 payload fixture 추가
+2. **모르는 질문 창의 자동 "취소"** (완료)
+   - [x] omo-tsp는 더 이상 질문 창에 대신 답하지 않음. 그릴 수 없는 질문 창(모르는 method, 선택지가 빈 select)은
+     제목·메시지·선택지를 보여주고 "omo가 답을 기다리는 중" 안내와 Dismiss 버튼을 표시. 사용자가 누를 때만 취소 응답
+   - [x] 취소한 경우 "Dismissed the … request" notice를 transcript에 남김
+   - [x] 답이 필요 없는 모르는 요청은 내용을 notice로 남김(예전에는 조용히 버림)
+   - [x] 세션을 열 때 `get_state.pendingDialogs`에 남아 있던 질문 창도 다시 표시
+   - [x] fake omo `unsupported` 시나리오로 실제 Tern에서 QA: 두 질문 창 모두 사용자가 Dismiss할 때까지 기다렸고,
+     탭 상태는 "사용자 입력 대기 중"으로 표시됨
 3. **`!명령` / `!!명령` 셸 실행**
    - 지금은 일반 prompt로 모델에 그대로 전달돼 모델이 해석함. 실행 여부와 결과가 달라지고 토큰을 씀
    - [ ] `!명령`은 rpc `bash`로 실행하고 출력을 모델에 전달, `!!명령`은 출력을 모델에 보내지 않기

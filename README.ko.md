@@ -81,7 +81,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
 | Background subagent | 지원 | 실행 row와 모델·도구·토큰·시간·결과 표시 | 실행 중 내부 진행, `tasks: [...]` 한 번에 여러 개, foreground 호출, `task_send`/`task_output`/`task_cancel` 표시는 [ROADMAP](ROADMAP.md)에 있음 |
-| 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시 | 복잡한 다중 필드 editor는 단순화됨 |
+| 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시. 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음) | 복잡한 다중 필드 editor는 단순화됨 |
 | 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 별도 graph가 아니라 notice로 표시 |
 | Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |
 | Compaction | 지원 | 시작·성공·취소·실패와 token 요약 표시 | compaction을 일으킬 만큼 context가 필요 |
@@ -111,6 +111,7 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 잔여: 알 수 없는 extension UI metadata 보존
 - 잔여: 나머지 omo TUI 명령(rpc 대응 명령이 있는 것부터)
 - 완료: steer·follow-up 대기열과 대기 메시지 목록
+- 완료: 질문 창에 대신 답하지 않음
 - 잔여: 입력창 부가 기능(문장 중간 `/` 명령, `@` 파일 검색, `!명령`)
 - 잔여: 하드코딩된 `/eni` 외의 pi 플러그인 화면 지원
 - 잔여: Tern·셸 연동 항목

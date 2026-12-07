@@ -37,6 +37,7 @@ import {
    ATTACHMENT_PREFIX,
    COMPOSER_ID,
    DEQUEUE_ACTION_PREFIX,
+   DISMISS_ACTION,
    DIALOG_EDITOR_ID,
    DIALOG_ID,
    INTERRUPT_ACTION,
@@ -170,6 +171,7 @@ if (!session) {
          sessionFile?: string;
          isStreaming?: boolean;
          ordered?: unknown;
+         pendingDialogs?: unknown;
       };
       if (replace) transcript = { ...emptyTranscript(), status: transcript.status, version: transcript.version };
       transcript.model = modelRef(state.model);
@@ -179,6 +181,10 @@ if (!session) {
       transcript.queue = queuedInputs(state.ordered);
       sessionFile = state.sessionFile;
       loadMessages(transcript, await omo.getMessages());
+      // Dialogs raised before this client attached (or carried across a session switch) still wait for an answer.
+      if (Array.isArray(state.pendingDialogs))
+         for (const frame of state.pendingDialogs)
+            if (typeof frame === 'object' && frame !== null) applyUiRequest(transcript, frame as Parameters<typeof applyUiRequest>[1]);
       refreshStats(omo);
    };
 
@@ -195,8 +201,7 @@ if (!session) {
       const omo = rpc;
       omo.onEvent = event => {
          if (event.type === 'extension_ui_request') {
-            if (applyUiRequest(transcript, event) === 'answer' && typeof event.id === 'string')
-               omo.respondUi({ id: event.id, cancelled: true });
+            applyUiRequest(transcript, event);
             if (event.method === 'set_editor_text') {
                draft.text = transcript.editorText ?? '';
                draft.cursor = draft.text.length;
@@ -247,6 +252,8 @@ if (!session) {
       rpc?.respondUi(response);
       transcript.dialogs.splice(transcript.dialogs.indexOf(dialog), 1);
       undo.delete(DIALOG_EDITOR_ID);
+      if (dialog.method === 'unsupported')
+         notice(transcript, `Dismissed the ${dialog.requested} request${dialog.title ? ` "${dialog.title}"` : ''}: omo was told it was cancelled.`, 'warning');
    };
 
    const answerSelect = (dialog: Extract<Dialog, { method: 'select' }>): void =>
@@ -272,6 +279,9 @@ if (!session) {
          case 'editor':
             if (key.name === 'enter' && !key.shift && !key.alt) answer(dialog, { id: dialog.id, value: dialog.text });
             else edit(DIALOG_EDITOR_ID, dialog, key);
+            return;
+         case 'unsupported':
+            if (key.name === 'enter') cancel();
       }
    };
 
@@ -506,6 +516,8 @@ if (!session) {
          }
       } else if (dialog?.method === 'confirm' && event.ev === 'action' && (event.act === 'yes' || event.act === 'no')) {
          answer(dialog, { id: dialog.id, confirmed: event.act === 'yes' });
+      } else if (dialog?.method === 'unsupported' && event.ev === 'action' && event.act === DISMISS_ACTION) {
+         answer(dialog, { id: dialog.id, cancelled: true });
       }
       return true;
    };

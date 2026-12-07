@@ -79,7 +79,8 @@ export type TodoPhase = { name: string; items: { text: string; status: TodoStatu
 export type Dialog =
    | { id: string; method: 'select'; title: string; options: string[]; selected: number }
    | { id: string; method: 'confirm'; title: string; message: string }
-   | { id: string; method: 'input' | 'editor'; title: string; text: string; cursor: number };
+   | { id: string; method: 'input' | 'editor'; title: string; text: string; cursor: number }
+   | { id: string; method: 'unsupported'; title: string; message: string; requested: string };
 
 export interface Transcript {
    blocks: Block[];
@@ -342,10 +343,27 @@ function settleOpenWork(t: Transcript): void {
    pruneEmptyReplies(t);
 }
 
-export function applyUiRequest(t: Transcript, event: RpcEvent): 'answer' | 'none' {
+/** Fields of an extension UI request that only a request waiting for an answer carries. */
+const ANSWER_FIELDS = ['options', 'timeout', 'placeholder', 'prefill', 'questions'];
+
+/** What a request omo-tsp cannot show says, for the person to read before they dismiss it. */
+function requestSummary(event: RpcEvent): string {
+   const lines = [str(event.message)];
+   if (Array.isArray(event.options)) lines.push(`Options: ${event.options.map(String).join(', ') || '(none)'}`);
+   if (Array.isArray(event.questions))
+      for (const q of event.questions.map(record)) lines.push(`- ${str(q.question) ?? str(q.header) ?? ''}`);
+   return lines.filter(Boolean).join('\n');
+}
+
+/**
+ * Folds one extension UI request into the transcript. A dialog waits in `t.dialogs` for the person's answer;
+ * omo-tsp never answers a dialog on its own, so a request it cannot draw is still shown and dismissed by hand.
+ */
+export function applyUiRequest(t: Transcript, event: RpcEvent): void {
    const id = str(event.id) ?? '';
    const method = str(event.method);
    const title = str(event.title) ?? '';
+   if (t.dialogs.some(dialog => dialog.id === id)) return;
    switch (method) {
       case 'setStatus': {
          const key = str(event.statusKey) ?? '';
@@ -355,36 +373,36 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): 'answer' | 'none
             .trim();
          if (text) t.status.set(key, text);
          else t.status.delete(key);
-         return 'none';
+         return;
       }
       case 'notify': {
          const tone = str(event.notifyType);
          notice(t, str(event.message) ?? '', tone === 'error' ? 'error' : tone === 'warning' ? 'warning' : 'info');
-         return 'answer';
+         return;
       }
       case 'select': {
          const options = Array.isArray(event.options) ? event.options.map(String) : [];
-         if (!options.length) return 'answer';
-         t.dialogs.push({ id, method, title, options, selected: 0 });
-         return 'none';
+         if (options.length) t.dialogs.push({ id, method, title, options, selected: 0 });
+         else t.dialogs.push({ id, method: 'unsupported', title, message: 'omo offered no choices.', requested: method });
+         return;
       }
       case 'confirm':
          t.dialogs.push({ id, method, title, message: str(event.message) ?? '' });
-         return 'none';
+         return;
       case 'input':
       case 'editor': {
          const text = str(event.prefill) ?? '';
          t.dialogs.push({ id, method, title, text, cursor: text.length });
-         return 'none';
+         return;
       }
       case 'setTitle':
          t.title = str(event.title) ?? t.title;
-         return 'none';
+         return;
       case 'setWidget':
          {
             const key = str(event.widgetKey) ?? '';
             const lines = Array.isArray(event.widgetLines) ? event.widgetLines.filter((line): line is string => typeof line === 'string') : [];
-            if (!key) return 'none';
+            if (!key) return;
             if (!lines.length) t.widgets.delete(key);
             else
                t.widgets.set(key, {
@@ -400,16 +418,20 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): 'answer' | 'none
                        })
                      : undefined,
                });
-            return 'none';
+            return;
          }
       case 'set_editor_text':
          t.editorText = str(event.text) ?? '';
-         return 'none';
+         return;
       case 'setSubagentCost':
          t.subagentCost = num(event.costUsd);
-         return 'none';
-      default:
-         return 'answer';
+         return;
+      default: {
+         const requested = method ?? 'unknown';
+         if (ANSWER_FIELDS.some(field => field in event))
+            t.dialogs.push({ id, method: 'unsupported', title, message: requestSummary(event), requested });
+         else notice(t, `omo-tsp cannot show the ${requested} request${title ? ` "${title}"` : ''}.${requestSummary(event) ? `\n${requestSummary(event)}` : ''}`, 'warning');
+      }
    }
 }
 

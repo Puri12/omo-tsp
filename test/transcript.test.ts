@@ -264,7 +264,7 @@ describe('applyUiRequest', () => {
 
    test('keeps status text without its colors and removes a cleared status', () => {
       const t = emptyTranscript();
-      expect(applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni', statusText: '\u001b[1m AUTO \u001b[22m' }))).toBe('none');
+      applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni', statusText: '\u001b[1m AUTO \u001b[22m' }));
       expect(t.status.get('eni')).toBe('AUTO');
       applyUiRequest(t, ui({ method: 'setStatus', statusKey: 'eni', statusText: ' \u{1F512} \u2590 AUTO \u258C claude \u00a0\u00a0\u00a0\u200b' }));
       expect(t.status.get('eni')).toBe('\u{1F512} \u2590 AUTO \u258C claude');
@@ -272,12 +272,25 @@ describe('applyUiRequest', () => {
       expect(t.status.has('eni')).toBe(false);
    });
 
-   test('opens a dialog for questions and asks the caller to answer what it cannot show', () => {
+   test('opens a dialog for questions and never answers one on the person\'s behalf', () => {
       const t = emptyTranscript();
-      expect(applyUiRequest(t, ui({ method: 'select', title: 'Pick', options: ['x', 'y'] }))).toBe('none');
+      applyUiRequest(t, ui({ method: 'select', title: 'Pick', options: ['x', 'y'] }));
+      applyUiRequest(t, ui({ method: 'select', title: 'Pick', options: ['x', 'y'] }));
       expect(t.dialogs).toEqual([{ id: 'u1', method: 'select', title: 'Pick', options: ['x', 'y'], selected: 0 }]);
-      expect(applyUiRequest(t, ui({ method: 'select', title: 'Empty', options: [] }))).toBe('answer');
-      expect(applyUiRequest(t, ui({ method: 'somethingNew' }))).toBe('answer');
+      applyUiRequest(t, { type: 'extension_ui_request', id: 'u2', method: 'select', title: 'Empty', options: [] });
+      applyUiRequest(t, { type: 'extension_ui_request', id: 'u3', method: 'pickDate', title: 'When?', message: 'Pick a day', timeout: 30000 });
+      expect(t.dialogs.slice(1)).toEqual([
+         { id: 'u2', method: 'unsupported', title: 'Empty', message: 'omo offered no choices.', requested: 'select' },
+         { id: 'u3', method: 'unsupported', title: 'When?', message: 'Pick a day', requested: 'pickDate' },
+      ]);
+   });
+
+   test('keeps what a request it cannot show said: a notice for fire-and-forget, nothing auto-answered', () => {
+      const t = emptyTranscript();
+      applyUiRequest(t, ui({ method: 'notify', message: 'Saved', notifyType: 'info' }));
+      applyUiRequest(t, ui({ method: 'setFooter', title: 'Footer', message: 'Build 42' }));
+      expect(t.dialogs).toEqual([]);
+      expect(t.blocks.map(b => (b.kind === 'notice' ? b.text : b.kind))).toEqual(['Saved', 'omo-tsp cannot show the setFooter request "Footer".\nBuild 42']);
    });
 
    test('stores widgets, editor text and subagent cost from fire-and-forget UI requests', () => {

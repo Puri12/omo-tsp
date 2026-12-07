@@ -34,6 +34,7 @@ export const SUBMIT_ACTION = 'submit';
 export const INTERRUPT_ACTION = 'interrupt';
 export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
 export const DEQUEUE_ACTION_PREFIX = 'dequeue:';
+export const DISMISS_ACTION = 'dismiss';
 
 type Tool = Extract<Block, { kind: 'tool' }>;
 type Reply = Extract<Block, { kind: 'reply' }>;
@@ -413,6 +414,20 @@ function dialogNode(dialog: Dialog): Node {
             node('text', { key: 'head', spans: [{ t: head, s: 'strong' }] }),
             node('editor', { key: 'ed', text: dialog.text, cursor: dialog.cursor, maxLines: 8 }),
             node('text', { key: 'keys', text: 'Enter to answer · Esc to cancel', tone: 'muted' }),
+         ]);
+      case 'unsupported':
+         return node('col', { key: 'dialog', gap: 'sm' }, [
+            node('text', { key: 'head', spans: [{ t: head, s: 'strong' }] }),
+            ...(dialog.message ? [node('md', { key: 'msg', text: dialog.message })] : []),
+            node('text', {
+               key: 'why',
+               text: `omo is waiting for an answer to a ${dialog.requested} request that omo-tsp cannot draw. Dismissing tells omo it was cancelled.`,
+               tone: 'warning',
+               wrap: 'word',
+            }),
+            node('row', { key: 'btns', gap: 'sm', composerPart: 'actions' }, [
+               node('button', { key: 'dismiss', text: 'Dismiss', variant: 'primary', keys: ['enter'], actions: { click: DISMISS_ACTION } }),
+            ]),
          ]);
    }
 }

@@ -84,7 +84,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
 | Background subagents | Supported | Running row, model, tools, tokens, duration and result | Live inner progress, `tasks: [...]` batches, foreground tasks and `task_send`/`task_output`/`task_cancel` views are on the [roadmap](ROADMAP.md) |
-| Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer | Advanced multi-field editor flows are simplified |
+| Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer; a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | Advanced multi-field editor flows are simplified |
 | Models and thinking levels | Supported | Model picker and thinking slider | Fallback chain details are shown as notices, not a dedicated graph |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |
 | Compaction | Supported | Start, success, cancellation, failure and token summary notices | Requires a context large enough to trigger compaction |
@@ -114,6 +114,7 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Remaining: preserve unknown extension UI metadata
 - Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
 - Complete: steer and follow-up queue with the queued-message list
+- Complete: no dialog is answered on your behalf
 - Remaining: composer extras (mid-sentence `/` commands, `@` file search, `!command`)
 - Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
 - Remaining: Tern/shell integration items

@@ -113,7 +113,7 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: compaction, retry and fallback notices
 - Complete: RPC fixtures and compatibility snapshots
 - Complete: `/sessions`, `/resume` and `/new`
-- Remaining: preserve unknown extension UI metadata
+- Complete: preserve unknown extension UI metadata (every field, one notice per kind kept current)
 - Complete: the other omo TUI commands, run through their rpc equivalents
 - Complete: steer and follow-up queue with the queued-message list
 - Complete: no dialog is answered on your behalf

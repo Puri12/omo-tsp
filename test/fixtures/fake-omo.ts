@@ -160,7 +160,8 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       await say(`You chose **${String(picked.value ?? 'nothing')}**, confirmed: \`${String(confirmed.confirmed ?? false)}\`, name: \`${String(named.value ?? '')}\`.`);
    },
    async unsupported() {
-      emit({ type: 'extension_ui_request', id: `ff-${++call}`, method: 'setFooter', title: 'Footer', message: 'Build 42 ready' });
+      emit({ type: 'extension_ui_request', id: `ff-${++call}`, method: 'setFooter', title: 'Footer', message: 'Build 41 running' });
+      emit({ type: 'extension_ui_request', id: `ff-${++call}`, method: 'setFooter', title: 'Footer', message: 'Build 42 ready', footerLines: ['main', 'clean'] });
       const empty = await ui('select', { title: 'Pick a branch', options: [] });
       const custom = await ui('pickDate', { title: 'When should I deploy?', message: 'Pick a day for the rollout.', timeout: 60000 });
       await say(`empty select: \`${JSON.stringify(empty)}\`, pickDate: \`${JSON.stringify(custom)}\`. UNSUPPORTED-DONE`);

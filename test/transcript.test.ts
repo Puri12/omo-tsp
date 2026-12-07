@@ -419,8 +419,14 @@ describe('applyUiRequest', () => {
       const t = emptyTranscript();
       applyUiRequest(t, ui({ method: 'notify', message: 'Saved', notifyType: 'info' }));
       applyUiRequest(t, ui({ method: 'setFooter', title: 'Footer', message: 'Build 42' }));
+      applyUiRequest(t, ui({ method: 'notify', message: 'Pushed', notifyType: 'info' }));
+      applyUiRequest(t, ui({ method: 'setFooter', title: 'Footer', message: 'Build 43', footerLines: ['main', 'clean'], progress: { done: 2, of: 5 } }));
       expect(t.dialogs).toEqual([]);
-      expect(t.blocks.map(b => (b.kind === 'notice' ? b.text : b.kind))).toEqual(['Saved', 'omo-tsp cannot show the setFooter request "Footer".\nBuild 42']);
+      expect(t.blocks.map(b => (b.kind === 'notice' ? b.text : b.kind))).toEqual([
+         'Saved',
+         'Pushed',
+         'omo-tsp cannot show the setFooter request "Footer".\nBuild 43\nfooterLines: main | clean\nprogress: {"done":2,"of":5}',
+      ]);
    });
 
    test('stores widgets, editor text and subagent cost from fire-and-forget UI requests', () => {

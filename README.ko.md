@@ -110,7 +110,7 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: compaction·retry·fallback 상태 notice
 - 완료: RPC fixture와 compatibility snapshot
 - 완료: `/sessions`, `/resume`, `/new`
-- 잔여: 알 수 없는 extension UI metadata 보존
+- 완료: 알 수 없는 extension UI metadata 보존(모든 필드 표시, 종류당 notice 하나를 최신으로 유지)
 - 완료: 나머지 omo TUI 명령(대응 rpc로 실행)
 - 완료: steer·follow-up 대기열과 대기 메시지 목록
 - 완료: 질문 창에 대신 답하지 않음

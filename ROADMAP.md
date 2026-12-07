@@ -36,7 +36,7 @@ Edit diff, todo, subagent row와 최종 파일 내용을 확인했습니다.
 - [x] compaction 완료·취소·실패와 context 전후 token notice 표시
 - [x] retry 완료와 fallback 이유 표시
 - [x] fallback 모델과 chain 정보 표시
-- [ ] 알 수 없는 extension UI metadata를 자동으로 버리지 않고 더 보존
+- [x] 알 수 없는 extension UI metadata를 자동으로 버리지 않고 더 보존(P2-2에서 완료)
 
 27개 회귀 테스트와 typecheck를 통과했습니다. 실제 작은 omo 세션에서 `compact`를 호출하면
 `Nothing to compact`가 반환되며, 충분한 context가 있을 때의 이벤트 분기는 fixture와 테스트로 검증됩니다.
@@ -167,8 +167,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
      표시하며, 취소된 child는 agent 행을 취소 상태(■)로, 상태 조회는 그 결과로 바꿉니다
    - [x] subagent 시나리오를 fake omo fixture(`agents`)에 추가: background, steer, 취소, foreground batch(성공·실패)
 2. **알 수 없는 fire-and-forget UI 정보 보존**
-   - [ ] 모르는 fire-and-forget UI request의 내용을 notice 또는 debug block으로 남기기
-   - [ ] 지원 상태 표와 fixture matrix 자동 동기화 검토
+   - [x] 모르는 fire-and-forget UI request의 내용을 notice로 남기기. message·options 외의 필드도 `key: value`로 보여
+     주고, 같은 종류가 다시 오면 notice를 쌓지 않고 마지막 내용으로 바꿔 끝으로 옮깁니다(fake omo `unsupported`로 QA)
+   - [x] 지원 상태 표와 fixture matrix 자동 동기화 검토: 하지 않기로 결정. 두 표는 사람이 읽는 설명이고, 문서 문구를
+     테스트로 고정하면 동작이 아닌 문장을 검사하게 됩니다. 시나리오 이름의 기준은 `test/fixtures/fake-omo.ts`의
+     `SCENARIOS`이고, 시나리오를 바꾸는 커밋에서 표도 함께 고칩니다
 3. **키 단축**
    - [ ] Shift+Tab thinking 단계 순환, Ctrl+P 모델 순환
    - [ ] Ctrl+G 외부 편집기로 입력
@@ -198,6 +201,7 @@ Tern composer에 시나리오 이름을 입력합니다.
 | `agents` | background task 시작·완료·통계, `task_send`·`task_cancel`, foreground batch 진행·성공·실패 |
 | `ask` | select, confirm, input dialog |
 | `errors` | notify, extension error, retry start, failed tool |
+| `unsupported` | 빈 select·모르는 dialog의 Dismiss, 모르는 fire-and-forget 요청 notice 갱신 |
 | `stream` | thinking, Markdown 표, fenced code, 목록 |
 | `lifecycle` | widget, editor text, subagent cost, compaction, retry, fallback, custom wake |
 

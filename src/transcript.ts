@@ -453,11 +453,21 @@ function settleOpenWork(t: Transcript): void {
 const ANSWER_FIELDS = ['options', 'timeout', 'placeholder', 'prefill', 'questions'];
 
 /** What a request omo-tsp cannot show says, for the person to read before they dismiss it. */
+/** Request fields that frame a request rather than say anything: not repeated in its summary. */
+const REQUEST_FRAME = new Set(['type', 'id', 'method', 'title', 'message', 'options', 'questions', 'timeout']);
+const SUMMARY_VALUE_CHARS = 300;
+
+/** Everything a request carries, so one omo-tsp cannot draw still shows what it said. */
 function requestSummary(event: RpcEvent): string {
    const lines = [str(event.message)];
    if (Array.isArray(event.options)) lines.push(`Options: ${event.options.map(String).join(', ') || '(none)'}`);
    if (Array.isArray(event.questions))
       for (const q of event.questions.map(record)) lines.push(`- ${str(q.question) ?? str(q.header) ?? ''}`);
+   for (const [key, value] of Object.entries(event)) {
+      if (REQUEST_FRAME.has(key) || value === undefined || value === null || value === '') continue;
+      const text = typeof value === 'object' ? (Array.isArray(value) && value.every(v => typeof v === 'string') ? value.join(' | ') : JSON.stringify(value)) : String(value);
+      lines.push(`${key}: ${text.length > SUMMARY_VALUE_CHARS ? `${text.slice(0, SUMMARY_VALUE_CHARS)}…` : text}`);
+   }
    return lines.filter(Boolean).join('\n');
 }
 
@@ -536,7 +546,15 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): void {
          const requested = method ?? 'unknown';
          if (ANSWER_FIELDS.some(field => field in event))
             t.dialogs.push({ id, method: 'unsupported', title, message: requestSummary(event), requested });
-         else notice(t, `omo-tsp cannot show the ${requested} request${title ? ` "${title}"` : ''}.${requestSummary(event) ? `\n${requestSummary(event)}` : ''}`, 'warning');
+         else {
+            // One notice per kind, moved to the end with the latest content: a request sent on every change
+            // (a footer, a progress line) keeps what it last said without stacking a notice per update.
+            const key = `ui-${requested}`;
+            const at = t.blocks.findIndex(b => b.kind === 'notice' && b.id === key);
+            if (at >= 0) t.blocks.splice(at, 1);
+            const summary = requestSummary(event);
+            t.blocks.push({ kind: 'notice', id: key, text: `omo-tsp cannot show the ${requested} request${title ? ` "${title}"` : ''}.${summary ? `\n${summary}` : ''}`, tone: 'warning' });
+         }
       }
    }
 }

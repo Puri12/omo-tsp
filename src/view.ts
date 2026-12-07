@@ -33,6 +33,7 @@ export const MODEL_CHIP_ACTION = 'model';
 export const SUBMIT_ACTION = 'submit';
 export const INTERRUPT_ACTION = 'interrupt';
 export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
+export const DEQUEUE_ACTION_PREFIX = 'dequeue:';
 
 type Tool = Extract<Block, { kind: 'tool' }>;
 type Reply = Extract<Block, { kind: 'reply' }>;
@@ -532,6 +533,31 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
             ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
             ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
          ])
+      );
+   if (t.queue.length)
+      dockChildren.push(
+         node(
+            'col',
+            { key: 'queue', role: 'omp.queue', chatPart: 'queue', gap: 'xs' },
+            t.queue.map(input =>
+               node('row', { key: `q-${input.id}`, role: 'omp.queue.item', align: 'center', gap: 'sm' }, [
+                  node('text', {
+                     key: 'mode',
+                     role: 'omp.queue.mode',
+                     spans: [{ t: input.mode === 'steer' ? 'Steer' : 'After turn', s: 'muted' }],
+                     wrap: 'none',
+                  }),
+                  node('text', { key: 'text', text: input.text, wrap: 'word', grow: 1 }),
+                  node('button', {
+                     key: 'remove',
+                     icon: 'x',
+                     variant: 'quiet',
+                     title: 'Remove from the queue',
+                     actions: { click: `${DEQUEUE_ACTION_PREFIX}${input.id}` },
+                  }),
+               ])
+            )
+         )
       );
    dockChildren.push(
       node(

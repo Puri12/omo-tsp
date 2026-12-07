@@ -97,7 +97,8 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
-| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion, `!command`, Alt+Enter follow-up queue, queued-message list |
+| Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion, `!command` |
+| Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with × to remove; Alt+Up or an interrupt brings them back to the composer | Editing a queued message in place |
 | pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |
 
 ## Progress
@@ -112,7 +113,8 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: `/sessions`, `/resume` and `/new`
 - Remaining: preserve unknown extension UI metadata
 - Remaining: the other omo TUI commands, run through their rpc equivalents where omo has one
-- Remaining: composer extras (mid-sentence `/` commands, `@` file search, `!command`, follow-up queue)
+- Complete: steer and follow-up queue with the queued-message list
+- Remaining: composer extras (mid-sentence `/` commands, `@` file search, `!command`)
 - Remaining: pi plugin screens beyond the hard-coded `/eni` pickers
 - Remaining: Tern/shell integration items
 
@@ -137,8 +139,10 @@ client. A plain message, `omo update`, `-p` and `--resume` remain with the origi
 | Key | Does |
 | --- | --- |
 | Enter | Send; while omo works, steer the running turn |
-| Shift+Enter, Alt+Enter | New line |
-| Esc | Interrupt the running turn |
+| Alt+Enter (while omo works) | Queue a follow-up, sent after omo finishes all its work |
+| Shift+Enter, Alt+Enter (idle) | New line |
+| Alt+↑ | Bring queued messages back to the composer |
+| Esc | Interrupt the running turn; queued messages return to the composer |
 | ↑ (empty draft) | Recall the last prompt |
 | `/` | Command picker: ↑↓ to move, Tab or Enter to complete, Esc to dismiss |
 | Ctrl+L | Model picker: type to search, Alt+←/→ for thinking, Enter to switch |

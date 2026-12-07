@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Tree } from '@stencil-hq/tern';
 import { emptyTranscript } from '../src/transcript.ts';
-import { COMPOSER_ID, DIALOG_EDITOR_ID, view } from '../src/view.ts';
+import { COMPOSER_ID, DEQUEUE_ACTION_PREFIX, DIALOG_EDITOR_ID, view } from '../src/view.ts';
 
 function ids(tree: Tree): string[] {
    return [tree.id, ...tree.children.flatMap(ids)];
@@ -27,4 +27,20 @@ test('renders read output, widgets and subagent cost in the native view', () => 
    expect(serialized).toContain('# omo-tsp');
    expect(serialized).toContain('Plan ready');
    expect(serialized).toContain('(+$1.27)');
+});
+
+test('queued messages show above the composer with their mode and a remove action', () => {
+   const transcript = emptyTranscript();
+   transcript.queue = [
+      { id: 'q_1', text: 'also check the logs', mode: 'steer' },
+      { id: 'q_2', text: 'then write the summary', mode: 'followUp' },
+   ];
+   const dock = JSON.stringify(new Tree('dock', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob' }).dock));
+   expect(dock).toContain('"chatPart":"queue"');
+   expect(dock).toContain('Steer');
+   expect(dock).toContain('After turn');
+   expect(dock).toContain('then write the summary');
+   expect(dock).toContain(`${DEQUEUE_ACTION_PREFIX}q_2`);
+   transcript.queue = [];
+   expect(JSON.stringify(new Tree('dock', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob' }).dock))).not.toContain('"chatPart":"queue"');
 });

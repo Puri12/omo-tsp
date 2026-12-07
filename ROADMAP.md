@@ -63,13 +63,13 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 ### P0 — omo 동작에 영향
 
-1. **작업 중 입력: steer와 follow-up 구분**
-   - 지금은 작업 중 Enter가 항상 steer로 가서 메시지가 진행 중인 턴에 바로 끼어듦. "지금 일이 끝난 뒤"
-     처리하려던 지시가 진행 중인 계획을 바꿀 수 있음
-   - omo-tsp는 Alt+Enter를 줄바꿈으로 써서 omo의 follow-up 대기열(`follow_up`)을 쓸 수 없음
-   - [ ] follow-up 보내기 키 정하기(omo는 Alt+Enter, omo-tsp 줄바꿈 키와 충돌하지 않게 조정)
-   - [ ] 대기 중인 steer·follow-up 메시지 표시(`queue_update`), 고치기·지우기(`edit_queued_message`, `dequeue_message`)
-   - [ ] Alt+Up으로 대기 메시지를 입력창으로 되돌리기, 중단 시 대기 메시지를 입력창으로 복원
+1. **작업 중 입력: steer와 follow-up 구분** (완료)
+   - [x] 작업 중 Alt+Enter는 follow-up(일이 다 끝난 뒤 처리), Enter는 steer. 작업 중이 아닐 때 Alt+Enter는 줄바꿈 그대로
+   - [x] 대기 중인 메시지를 입력창 위에 Steer / After turn으로 표시(`queue_update`), ×로 지우기(`dequeue_message`)
+   - [x] Alt+Up으로 대기 메시지를 입력창으로 되돌리기, Esc·Ctrl+C로 중단하면 대기 메시지를 입력창으로 복원(`clear_queue`)
+   - [ ] 대기 메시지 텍스트 직접 고치기(`edit_queued_message`): 지금은 Alt+Up으로 되돌려 고친 뒤 다시 보내는 방식
+   - 실제 omo QA: steer는 진행 중인 턴에, follow-up은 턴이 끝난 뒤 순서대로 전달됨. Alt+Up과 Esc로 되돌린
+     메시지는 omo에 전달되지 않고 입력창에 남음. × 버튼 클릭은 단위 테스트와 rpc 계약으로만 확인
 2. **모르는 질문 창의 자동 "취소"**
    - 지금은 select, confirm, input, editor 외의 질문 창이나 선택지가 빈 select가 오면 omo-tsp가 사용자
      대신 바로 "취소"로 답함. 확장은 사용자가 거절한 것으로 처리하고, 새 종류의 권한 확인 창이면 도구

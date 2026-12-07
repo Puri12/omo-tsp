@@ -133,6 +133,30 @@ describe('applyEvent', () => {
       expect(t.aborting).toBe(false);
    });
 
+   test('follows omo\'s ordered queue from queue_update, dropping entries without an id', () => {
+      const t = emptyTranscript();
+      applyEvent(
+         t,
+         {
+            type: 'queue_update',
+            steering: ['STEER'],
+            followUp: ['LATER'],
+            ordered: [
+               { text: 'STEER', mode: 'steer', enqueueOrder: 1, queuedId: 'q_1', revision: 1 },
+               { text: 'LATER', mode: 'followUp', enqueueOrder: 2, queuedId: 'q_2', revision: 1 },
+               { text: 'no id', mode: 'steer' },
+            ],
+         },
+         0
+      );
+      expect(t.queue).toEqual([
+         { id: 'q_1', text: 'STEER', mode: 'steer' },
+         { id: 'q_2', text: 'LATER', mode: 'followUp' },
+      ]);
+      applyEvent(t, { type: 'queue_update', steering: [], followUp: [], ordered: [] }, 1);
+      expect(t.queue).toEqual([]);
+   });
+
    test('reads the todo list from senpi todo-state entries', () => {
       const t = emptyTranscript();
       applyEvent(

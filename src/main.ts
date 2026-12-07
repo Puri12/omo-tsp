@@ -29,12 +29,14 @@ import {
    loadMessages,
    modelRef,
    notice,
+   queuedInputs,
    type Dialog,
    type MessageImage,
 } from './transcript.ts';
 import {
    ATTACHMENT_PREFIX,
    COMPOSER_ID,
+   DEQUEUE_ACTION_PREFIX,
    DIALOG_EDITOR_ID,
    DIALOG_ID,
    INTERRUPT_ACTION,
@@ -167,12 +169,14 @@ if (!session) {
          sessionName?: string;
          sessionFile?: string;
          isStreaming?: boolean;
+         ordered?: unknown;
       };
       if (replace) transcript = { ...emptyTranscript(), status: transcript.status, version: transcript.version };
       transcript.model = modelRef(state.model);
       transcript.thinking = state.thinkingLevel;
       transcript.title = state.sessionName;
       transcript.working = state.isStreaming === true;
+      transcript.queue = queuedInputs(state.ordered);
       sessionFile = state.sessionFile;
       loadMessages(transcript, await omo.getMessages());
       refreshStats(omo);
@@ -358,7 +362,8 @@ if (!session) {
       }
    };
 
-   const send = (text: string): boolean => {
+   /** `later` queues a follow-up while a turn runs; otherwise a message sent during a turn steers it. */
+   const send = (text: string, later = false): boolean => {
       const trimmed = text.trim();
       if (exited || trimmed === '/exit' || trimmed === '/quit') return false;
       const images = draft.images.map(image => ({ type: 'image' as const, ...image }));
@@ -386,13 +391,28 @@ if (!session) {
          picker = choices;
          return true;
       }
-      rpc.prompt(trimmed, transcript.working, images).catch(report('Sending the prompt'));
+      const delivery = !transcript.working ? 'now' : later ? 'followUp' : 'steer';
+      rpc.prompt(trimmed, delivery, images).catch(report('Sending the prompt'));
       return true;
+   };
+
+   /** Takes every queued message back into the composer, ahead of what is already there, as omo's TUI does. */
+   const restoreQueue = async (): Promise<void> => {
+      if (!rpc || !transcript.queue.length) return;
+      const texts = await rpc.clearQueue();
+      transcript.queue = [];
+      if (!texts.length) return;
+      remember(COMPOSER_ID, draft);
+      draft.text = [...texts, draft.text].filter(Boolean).join('\n');
+      draft.cursor = draft.text.length;
+      schedule();
    };
 
    const interrupt = (): void => {
       transcript.aborting = true;
-      rpc?.abort().catch(report('Interrupting'));
+      restoreQueue()
+         .catch(report('Restoring queued messages'))
+         .finally(() => rpc?.abort().catch(report('Interrupting')));
    };
 
    /** Applies one key; false when the session should end. */
@@ -421,6 +441,10 @@ if (!session) {
          if (transcript.working) interrupt();
       } else if (key.name === 'enter' && !key.shift && !key.alt) {
          return send(draft.text);
+      } else if (key.name === 'enter' && key.alt && transcript.working) {
+         return send(draft.text, true);
+      } else if (key.name === 'up' && key.alt && transcript.queue.length) {
+         restoreQueue().catch(report('Restoring queued messages'));
       } else if (key.name === 'up' && !draft.text && history.length) {
          draft.text = history.at(-1) ?? '';
          draft.cursor = draft.text.length;
@@ -460,6 +484,10 @@ if (!session) {
       }
       if (event.ev === 'action' && event.act === INTERRUPT_ACTION) {
          interrupt();
+         return true;
+      }
+      if (event.ev === 'action' && event.act?.startsWith(DEQUEUE_ACTION_PREFIX)) {
+         rpc?.dequeue(event.act.slice(DEQUEUE_ACTION_PREFIX.length)).catch(report('Removing the queued message'));
          return true;
       }
       if (event.ev === 'action' && event.act?.startsWith('widget:')) {

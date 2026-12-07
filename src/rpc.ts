@@ -64,14 +64,32 @@ export class OmoRpc {
       return this.#stderr;
    }
 
-   /** Sends a prompt; `steer` delivers it into the running turn. */
-   prompt(message: string, steer: boolean, images: readonly { type: 'image'; data: string; mimeType: string }[] = []): Promise<unknown> {
+   /**
+    * Sends a prompt. While a turn runs, `steer` delivers it into that turn after its current tool calls and
+    * `followUp` holds it until the agent has finished all its work.
+    */
+   prompt(
+      message: string,
+      delivery: 'now' | 'steer' | 'followUp',
+      images: readonly { type: 'image'; data: string; mimeType: string }[] = []
+   ): Promise<unknown> {
       return this.#request({
          type: 'prompt',
          message,
          ...(images.length ? { images } : {}),
-         ...(steer ? { streamingBehavior: 'steer' } : {}),
+         ...(delivery === 'now' ? {} : { streamingBehavior: delivery }),
       });
+   }
+
+   dequeue(queuedId: string): Promise<unknown> {
+      return this.#request({ type: 'dequeue_message', queuedId });
+   }
+
+   /** Removes every queued steer and follow-up and returns their texts, steers first. */
+   async clearQueue(): Promise<string[]> {
+      const data = (await this.#request({ type: 'clear_queue' })) as { steering?: unknown; followUp?: unknown } | null;
+      const texts = (list: unknown): string[] => (Array.isArray(list) ? list.filter((t): t is string => typeof t === 'string') : []);
+      return [...texts(data?.steering), ...texts(data?.followUp)];
    }
 
    abort(): Promise<unknown> {

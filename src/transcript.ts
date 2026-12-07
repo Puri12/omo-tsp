@@ -40,6 +40,12 @@ export interface Widget {
    actions?: { label: string; command: string }[];
 }
 
+export interface QueuedInput {
+   id: string;
+   text: string;
+   mode: 'steer' | 'followUp';
+}
+
 export interface ModelRef {
    provider: string;
    id: string;
@@ -81,6 +87,7 @@ export interface Transcript {
    working: boolean;
    status: Map<string, string>;
    widgets: Map<string, Widget>;
+   queue: QueuedInput[];
    editorText?: string;
    subagentCost?: number;
    dialogs: Dialog[];
@@ -95,7 +102,7 @@ export interface Transcript {
 }
 
 export function emptyTranscript(): Transcript {
-   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), dialogs: [], stats: {} };
+   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), queue: [], dialogs: [], stats: {} };
 }
 
 const TODO_STATE_ENTRY = 'senpi.todo-state';
@@ -449,6 +456,9 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          if (entry.type === 'custom' && entry.customType === TODO_STATE_ENTRY) t.todo = todoPhases(entry.data) ?? t.todo;
          return;
       }
+      case 'queue_update':
+         t.queue = queuedInputs(event.ordered);
+         return;
       case 'session_info_changed':
          t.title = str(event.name) ?? t.title;
          return;
@@ -500,6 +510,18 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          closeTurn(t, now);
          return;
    }
+}
+
+/** omo's ordered queue (`queue_update.ordered`, `get_state.ordered`) as the inputs waiting for a turn. */
+export function queuedInputs(ordered: unknown): QueuedInput[] {
+   if (!Array.isArray(ordered)) return [];
+   return ordered.flatMap(raw => {
+      const entry = record(raw);
+      const id = str(entry.queuedId);
+      const text = str(entry.text);
+      if (!id || text === undefined) return [];
+      return [{ id, text, mode: entry.mode === 'followUp' ? 'followUp' : 'steer' } as QueuedInput];
+   });
 }
 
 export function loadMessages(t: Transcript, data: unknown): void {

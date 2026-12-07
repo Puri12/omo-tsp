@@ -94,7 +94,8 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 미지원 | omo rpc 모드가 `interactive_only`로 거절해 전송 실패 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` 등, [ROADMAP.md](ROADMAP.md) 참고 |
-| 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령만 지원 | 문장 중간 `/` 명령, `@` 파일 검색, Tab 경로 완성, `!명령`, Alt+Enter follow-up 큐, 대기 메시지 목록 |
+| 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령만 지원 | 문장 중간 `/` 명령, `@` 파일 검색, Tab 경로 완성, `!명령` |
+| 대기 메시지 | 지원 | omo 작업 중 Enter는 steer, Alt+Enter는 follow-up 대기. 대기 메시지는 입력창 위에 표시되고 ×로 지움. Alt+↑나 중단 시 입력창으로 돌아옴 | 대기 메시지 직접 고치기 |
 | pi 플러그인 화면 | 부분 지원 | `/eni`, `/eni-style`만 하드코딩된 선택 picker로 표시 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음, 다른 플러그인 선택지는 자동으로 알 수 없음 |
 
 ## 진행 현황
@@ -109,7 +110,8 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: `/sessions`, `/resume`, `/new`
 - 잔여: 알 수 없는 extension UI metadata 보존
 - 잔여: 나머지 omo TUI 명령(rpc 대응 명령이 있는 것부터)
-- 잔여: 입력창 부가 기능(문장 중간 `/` 명령, `@` 파일 검색, `!명령`, follow-up 큐)
+- 완료: steer·follow-up 대기열과 대기 메시지 목록
+- 잔여: 입력창 부가 기능(문장 중간 `/` 명령, `@` 파일 검색, `!명령`)
 - 잔여: 하드코딩된 `/eni` 외의 pi 플러그인 화면 지원
 - 잔여: Tern·셸 연동 항목
 
@@ -131,8 +133,10 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | 키 | 동작 |
 | --- | --- |
 | Enter | 전송; omo 실행 중에는 현재 turn에 steer |
-| Shift+Enter, Alt+Enter | 줄바꿈 |
-| Esc | 실행 중인 turn 중단 |
+| Alt+Enter (omo 실행 중) | follow-up 대기: omo가 일을 다 끝낸 뒤 전달 |
+| Shift+Enter, Alt+Enter (대기 상태) | 줄바꿈 |
+| Alt+↑ | 대기 메시지를 입력창으로 되돌리기 |
+| Esc | 실행 중인 turn 중단, 대기 메시지는 입력창으로 복원 |
 | 빈 입력창에서 ↑ | 이전 prompt 불러오기 |
 | `/` | command picker 열기 |
 | Ctrl+L | model picker 열기 |

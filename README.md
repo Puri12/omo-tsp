@@ -95,6 +95,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Images and pasted attachments | Supported | Attachment pills, thumbnails and zoomable images | SVG text depends on Tern's SVG renderer |
 | Custom extension messages | Partial | omo wake/completion messages are handled | Other custom message types are not shown |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
+| Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Not supported | omo's rpc mode refuses them as `interactive_only`; the prompt fails | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` and more, see [ROADMAP.md](ROADMAP.md) |
 | Composer extras | Not supported | Plain text, paste and `/` commands only | `/` commands mid-sentence, `@` file search, Tab path completion, `!command`, Alt+Enter follow-up queue, queued-message list |
 | pi plugin screens | Partial | `/eni` and `/eni-style` open a hard-coded choice picker | Screens a plugin draws with `ctx.ui.custom()` never reach rpc; other plugins' choices are not discovered |

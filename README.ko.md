@@ -92,6 +92,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 이미지와 attachment | 지원 | pill, thumbnail, zoomable image 표시 | SVG 텍스트는 Tern SVG renderer에 의존 |
 | Custom extension message | 부분 지원 | omo wake/completion 처리 | 다른 custom message는 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
+| Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 미지원 | omo rpc 모드가 `interactive_only`로 거절해 전송 실패 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust` 등, [ROADMAP.md](ROADMAP.md) 참고 |
 | 입력창 부가 기능 | 미지원 | 일반 텍스트, 붙여넣기, `/` 명령만 지원 | 문장 중간 `/` 명령, `@` 파일 검색, Tab 경로 완성, `!명령`, Alt+Enter follow-up 큐, 대기 메시지 목록 |
 | pi 플러그인 화면 | 부분 지원 | `/eni`, `/eni-style`만 하드코딩된 선택 picker로 표시 | 플러그인이 `ctx.ui.custom()`으로 그리는 화면은 rpc로 오지 않음, 다른 플러그인 선택지는 자동으로 알 수 없음 |

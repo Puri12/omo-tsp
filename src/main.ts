@@ -20,6 +20,7 @@ import {
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions } from './sessions.ts';
+import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
    applyEvent,
    applySessionStats,
@@ -90,6 +91,8 @@ if (!session) {
    let exited = false;
    let focused: string | null | undefined;
    let title: string | undefined;
+   let lastTurn: TurnEnd | undefined;
+   let reportedStatus: string | undefined;
    let timer: ReturnType<typeof setTimeout> | undefined;
 
    const render = (): void => {
@@ -103,6 +106,8 @@ if (!session) {
          title = transcript.title;
          process.stdout.write(`\x1b]2;${title ? `omo · ${title}` : 'omo'}\x07`);
       }
+      const status = statusSequence(runState(transcript, lastTurn));
+      if (status !== reportedStatus) process.stdout.write((reportedStatus = status));
    };
    const schedule = (): void => {
       timer ??= setTimeout(render, FRAME_MS);
@@ -194,13 +199,17 @@ if (!session) {
             }
          } else {
             applyEvent(transcript, event, Date.now());
-            if (event.type === 'agent_settled') refreshStats(omo);
+            if (event.type === 'agent_settled') {
+               lastTurn = turnEnd(transcript);
+               refreshStats(omo);
+            }
          }
          schedule();
       };
       omo.onExit = error => {
          exited = true;
          transcript.working = false;
+         lastTurn = 'error';
          const tail = omo.stderrTail.slice(-5).join('\n');
          notice(transcript, `${error.message}${tail ? `\n${tail}` : ''}\nPress Enter to quit.`, 'error');
          schedule();
@@ -285,7 +294,10 @@ if (!session) {
       if (!rpc || exited) return;
       const result = (await open(rpc)) as { cancelled?: boolean } | null;
       if (result?.cancelled) notice(transcript, 'An extension kept the current session open.', 'warning');
-      else await loadSession(rpc, true);
+      else {
+         lastTurn = undefined;
+         await loadSession(rpc, true);
+      }
       schedule();
    };
 
@@ -476,7 +488,7 @@ if (!session) {
    }
 
    clearTimeout(timer);
-   process.stdout.write(DISABLE_PASTE_EVENTS);
+   process.stdout.write(DISABLE_PASTE_EVENTS + CLEAR_STATUS);
    rpc?.dispose();
    await session.close();
    process.exit(0);

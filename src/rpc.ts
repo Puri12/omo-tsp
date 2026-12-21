@@ -24,9 +24,10 @@ const PROTOCOL_INFO_MS = 3000;
 
 /**
  * What omo-tsp can draw beyond the base protocol: `grant_select` (MCP skill-env selects, which it draws as any
- * select) and `question` (structured questions, drawn with Tern's `questions`).
+ * select), `question` (structured questions, drawn with Tern's `questions`), and `extension_events` plus
+ * `background_set` (job widgets and the live background set, drawn as job lines and tray cards).
  */
-export const CLIENT_CAPABILITIES = ['grant_select', 'question'];
+export const CLIENT_CAPABILITIES = ['grant_select', 'question', 'extension_events', 'background_set'];
 
 /** omo's client capability variables (the upstream name and omo's rebranded one); either is read. */
 const CAPABILITY_VARS = ['SENPI_RPC_CLIENT_CAPABILITIES', 'OMO_RPC_CLIENT_CAPABILITIES'];
@@ -160,6 +161,11 @@ export class OmoRpc {
    /** Cancels a subagent task through omo's `/task-kill` command, which runs at once even while a turn streams. */
    killTask(taskId: string, working: boolean): Promise<unknown> {
       return this.prompt(`/task-kill ${taskId}`, working ? 'steer' : 'now');
+   }
+
+   /** Stops one detached eval cell (`eval_cells.stop`). */
+   stopEvalCell(cellId: string): Promise<unknown> {
+      return this.#request({ type: 'eval_cells.stop', cellId });
    }
 
    abort(): Promise<unknown> {

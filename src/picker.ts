@@ -62,7 +62,7 @@ export interface SessionPicker {
    current?: string;
 }
 
-export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust' | 'hotkeys';
+export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust' | 'hotkeys' | 'agents';
 
 const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; action: string; empty: string }>> = {
    session: { title: 'Sessions', noun: 'sessions', action: 'Open', empty: 'No saved sessions in this folder' },
@@ -70,6 +70,7 @@ const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; act
    tree: { title: 'Session tree', noun: 'entries', action: 'Go here', empty: 'The session is empty' },
    trust: { title: 'Project trust', noun: 'choices', action: 'Save', empty: 'Nothing to decide' },
    hotkeys: { title: 'Keyboard shortcuts', noun: 'shortcuts', action: 'Close', empty: 'No shortcuts' },
+   agents: { title: 'Subagents and jobs', noun: 'items', action: 'Show', empty: 'No subagent or background job in this session' },
 };
 
 export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
@@ -92,6 +93,7 @@ export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'export', label: '/export', detail: 'Export this session to HTML' },
    { id: 'trust', label: '/trust', detail: 'Save the project trust decision' },
    { id: 'hotkeys', label: '/hotkeys', detail: 'Show the keyboard shortcuts' },
+   { id: 'agents', label: '/agents', detail: 'Subagents and background jobs: the tray, else a list' },
 ];
 
 /** omo's TUI commands with no rpc equivalent: omo-tsp says where to run them instead of failing the prompt. */
@@ -218,7 +220,7 @@ export function sessionPicker(sessions: readonly SessionSummary[], current: stri
    const items = resumable.map(session => ({
       id: session.path,
       label: (session.name ?? session.firstPrompt?.split('\n')[0] ?? 'New session').slice(0, 120),
-      detail: localTime(session.at),
+      detail: localTime(session.modified ?? session.at),
    }));
    return listPicker('session', items, current ?? items[0]?.id, current);
 }

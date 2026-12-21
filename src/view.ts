@@ -6,6 +6,8 @@
  */
 import { node, type Node } from '@stencil-hq/tern';
 import { editDiffHunks, unifiedDiffHunks } from './diff.ts';
+import { fleetItems, jobsNode, tapeNode, trayNode, type TrayState } from './fleet.ts';
+import { compact } from './format.ts';
 import { pickerNode, type Picker } from './picker.ts';
 import { currentQuestion, shownAnswers, type QuestionDialog } from './questions.ts';
 import { toolTodo, type AgentRun, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
@@ -27,15 +29,10 @@ export interface ViewState {
    editingQueued?: string;
    /** The blob id of an image sent to Tern (`session.blob`), for thumbnails. */
    blobOf(image: MessageImage): string;
-   /** Tern's subagent tray, when Tern has the `tray` feature. */
+   /** Tern's tray of subagents and jobs, when Tern has the `tray` feature. */
    tray?: TrayState;
-}
-
-export interface TrayState {
-   /** Settled cards the person dismissed, by task id. */
-   dismissed: Set<string>;
-   /** The card whose closer look shows. */
-   peek?: string;
+   /** Tern draws job lines (`jobs` feature). */
+   jobs?: boolean;
 }
 
 export const COMPOSER_ID = 'dock.composer.line.input';
@@ -48,7 +45,6 @@ export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
 export const DEQUEUE_ACTION_PREFIX = 'dequeue:';
 export const EDIT_QUEUED_ACTION_PREFIX = 'edit-queued:';
 export const DISMISS_ACTION = 'dismiss';
-export const TRAY_ID = 'dock.tray';
 
 /** The id of the Other field of question `questionId` in a question dialog. */
 export const questionInputId = (questionId: string): string => `${DIALOG_ID}.${questionId}.other`;
@@ -78,12 +74,6 @@ const capitalize = (name: string): string => name.charAt(0).toUpperCase() + name
 
 function relative(path: string | undefined, cwd: string): string | undefined {
    return path?.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
-}
-
-function compact(n: number): string {
-   if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
-   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
-   return String(n);
 }
 
 function duration(ms: number): string {
@@ -610,95 +600,6 @@ function composerBar(t: Transcript): Node {
    ]);
 }
 
-const TRAY_STATUS: Record<AgentRun['status'], { status: string; tone: string; word: string }> = {
-   failed: { status: 'failed', tone: 'error', word: 'failed' },
-   running: { status: 'running', tone: 'accent', word: 'running' },
-   done: { status: 'done', tone: 'success', word: 'done' },
-   aborted: { status: 'stopped', tone: 'muted', word: 'stopped' },
-};
-const TRAY_ORDER: AgentRun['status'][] = ['failed', 'running', 'done', 'aborted'];
-
-/** Every subagent the transcript shows, with the tool call that started it, most urgent first. */
-export function trayRuns(t: Transcript, dismissed: Set<string>): { run: AgentRun; tool: Tool }[] {
-   const runs = t.blocks.flatMap(block => (block.kind === 'tool' && block.agents ? block.agents.map(run => ({ run, tool: block })) : []));
-   return runs
-      .filter(({ run }) => run.status === 'running' || !dismissed.has(run.taskId))
-      .sort((a, b) => TRAY_ORDER.indexOf(a.run.status) - TRAY_ORDER.indexOf(b.run.status));
-}
-
-function trayTime(run: AgentRun, tool: Tool, now: number): Node {
-   const running = run.status === 'running';
-   const ms = run.took ?? (tool.at !== undefined ? now - tool.at : 0);
-   return node('elapsed', { key: 'time', role: 'omp.tray.time', age: ms, ...(running ? {} : { stopped: ms }), format: 'short' });
-}
-
-function trayCard(run: AgentRun, tool: Tool, now: number): Node {
-   const look = TRAY_STATUS[run.status];
-   const name = run.category ?? 'task';
-   const stats = [run.tokens !== undefined ? `${compact(run.tokens)} tok` : undefined, run.turns !== undefined ? `${run.turns} req` : undefined].filter(Boolean).join(' · ');
-   return node('col', { key: `c-${run.taskId}`, role: 'omp.tray.card', item: 'agent', ref: run.taskId, status: look.status, tone: look.tone, aria: `${name}: ${run.summary}, ${look.word}` }, [
-      node('row', { key: 'head', role: 'omp.tray.head', gap: 'xs', align: 'center' }, [
-         node('row', { key: 'dot', role: 'omp.tray.dot', tone: look.tone }),
-         node('text', { key: 'name', role: 'omp.tray.name', text: name, wrap: 'none' }),
-         node('text', { key: 'id', role: 'omp.tray.id', text: run.taskId, wrap: 'none' }),
-         trayTime(run, tool, now),
-         ...(run.tools !== undefined
-            ? [node('row', { key: 'tools', role: 'omp.tray.tools', gap: 'xs', align: 'center' }, [node('text', { key: 'n', spans: [{ t: '/', s: 'dim' }, { t: String(run.tools) }] }), node('icon', { key: 'gear', name: 'gear' })])]
-            : []),
-      ]),
-      node('text', { key: 'doing', role: 'omp.tray.doing', text: (run.status === 'running' && run.activity) || run.summary, wrap: 'none' }),
-      ...(run.model || stats
-         ? [
-              node('row', { key: 'meta', role: 'omp.tray.meta', gap: 'sm' }, [
-                 ...(run.model ? [node('text', { key: 'model', role: 'omp.tray.model', text: run.model, wrap: 'none' })] : []),
-                 ...(stats ? [node('text', { key: 'stats', role: 'omp.tray.stats', text: stats, wrap: 'none' })] : []),
-              ]),
-           ]
-         : []),
-      ...(run.status === 'failed' && run.result ? [node('text', { key: 'why', role: 'omp.tray.why', text: run.result.split('\n')[0] ?? '', wrap: 'none' })] : []),
-      node('row', { key: 'acts', role: 'omp.tray.acts', gap: 'xs' }, [
-         node('button', { key: 'thread', text: run.status === 'running' ? 'Log' : 'Result', variant: 'quiet', actions: { click: `tray.thread=${run.taskId}` } }),
-         ...(run.status === 'running' ? [node('button', { key: 'kill', text: 'Stop', variant: 'quiet', actions: { click: `tray.kill=${run.taskId}` } })] : []),
-      ]),
-   ]);
-}
-
-function trayPeek(run: AgentRun, tool: Tool, now: number): Node {
-   const look = TRAY_STATUS[run.status];
-   const tail = run.status === 'running' ? run.activity : run.result;
-   return node('col', { key: 'peek', role: 'omp.tray.peek', ref: run.taskId, gap: 'xs' }, [
-      node('row', { key: 'head', role: 'omp.tray.peek.head', gap: 'sm', align: 'center' }, [
-         node('row', { key: 'dot', role: 'omp.tray.dot', tone: look.tone }),
-         node('text', { key: 'name', role: 'omp.tray.name', text: run.category ?? 'task', wrap: 'none' }),
-         node('text', { key: 'meta', role: 'omp.tray.peek.meta', text: [run.model, look.word].filter(Boolean).join(' · '), wrap: 'none' }),
-         trayTime(run, tool, now),
-      ]),
-      node('md', { key: 'task', role: 'omp.tray.peek.task', text: run.prompt ?? run.summary }),
-      ...(tail
-         ? [node('col', { key: 'tail', role: 'omp.tray.tail' }, [node('text', { key: 'ev', role: 'omp.tray.ev', state: run.status === 'running' ? 'run' : run.status === 'failed' ? 'err' : 'ok', text: tail, wrap: 'word' })])]
-         : []),
-   ]);
-}
-
-/** omp's tray: a card per subagent above the composer, Tern owning layout and keys; hidden while there are none. */
-function trayNode(t: Transcript, tray: TrayState, now: number): { node: Node; cards: number } {
-   const runs = trayRuns(t, tray.dismissed);
-   const peeked = runs.find(({ run }) => run.taskId === tray.peek);
-   return { cards: runs.length, node: node(
-      'col',
-      {
-         key: 'tray',
-         role: 'omp.tray',
-         main: t.working ? 'working' : t.dialogs.length ? 'waiting' : 'idle',
-         quiet: !runs.some(({ run }) => run.status === 'running' || run.status === 'failed'),
-         focus: 0,
-         ...(runs.length ? {} : { hidden: true }),
-         ...(peeked ? { peek: peeked.run.taskId } : {}),
-      },
-      [...runs.map(({ run, tool }) => trayCard(run, tool, now)), ...(peeked ? [trayPeek(peeked.run, peeked.tool, now)] : [])]
-   ) };
-}
-
 /**
  * What a finished top-level block shows, to settle it in Tern (so its retention may trim it) and settle it again
  * after it changes; undefined while it is still live.
@@ -715,15 +616,28 @@ export function settleKey(block: Block): string | undefined {
       case 'tool': {
          if (block.status === 'pending' || block.status === 'running') return undefined;
          if (block.agents?.some(run => run.status === 'running')) return undefined;
-         const agents = (block.agents ?? []).map(run => `${run.status}:${run.result?.length ?? 0}:${run.tools ?? ''}`).join(',');
+         const agents = (block.agents ?? []).map(run => `${run.status}:${run.result?.length ?? 0}:${run.tools ?? ''}:${run.tokens ?? ''}:${run.took ?? ''}:${run.model ?? ''}`).join(',');
          return `${block.status}|${block.output.length}|${block.aboutAgent ?? ''}|${agents}`;
       }
    }
 }
 
+/** The nodes of settled blocks, rebuilt only when what they show changes (`settleKey`), so a frame builds only live blocks. */
+const built = new WeakMap<Block, { key: string; node: Node }>();
+
+function cachedBlockNode(block: Block, state: ViewState): Node {
+   const key = settleKey(block);
+   if (key === undefined) return blockNode(block, state);
+   const cached = built.get(block);
+   if (cached?.key === key) return cached.node;
+   const fresh = blockNode(block, state);
+   built.set(block, { key, node: fresh });
+   return fresh;
+}
+
 export function view(state: ViewState): { main: Node; dock: Node; layer: Node | null } {
    const t = state.transcript;
-   const mainChildren: Node[] = t.blocks.length ? t.blocks.map(block => blockNode(block, state)) : [welcome(t.version)];
+   const mainChildren: Node[] = t.blocks.length ? t.blocks.map(block => cachedBlockNode(block, state)) : [welcome(t.version)];
    const attachments = state.draft.images.length
       ? [
            node(
@@ -754,16 +668,18 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    const aboveWidgets = widgets.filter(widget => widget.placement === 'aboveEditor').map(widgetNode);
    const belowWidgets = widgets.filter(widget => widget.placement === 'belowEditor').map(widgetNode);
    const hasTodo = t.todo.some(phase => phase.items.length);
-   const tray = state.tray ? trayNode(t, state.tray, state.now) : undefined;
+   const items = state.tray ? fleetItems(t, state.tray.dismissed) : [];
+   const jobs = state.jobs ? jobsNode(t, state.now) : undefined;
    // Tern wants the status row whenever the tray has cards, empty when there is nothing to say: a folded tray's dots live in it.
-   if (t.working || hasTodo || tray?.cards)
+   if (t.working || hasTodo || items.length || jobs)
       dockChildren.push(
          node('row', { key: 'activity', role: 'omp.hud.activity', chatPart: 'hud', align: 'center', gap: 'sm' }, [
             ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
             ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
          ])
       );
-   if (tray) dockChildren.push(tray.node);
+   if (jobs) dockChildren.push(jobs);
+   if (state.tray) dockChildren.push(trayNode(t, items, state.tray, state.now));
    if (t.queue.length)
       dockChildren.push(
          node(
@@ -830,6 +746,10 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    return {
       main: node('col', { gap: 'md' }, mainChildren),
       dock: node('col', { gap: 'sm' }, dockChildren),
-      layer: state.picker ? node('col', {}, [pickerNode(state.picker, COMPOSER_ID)]) : null,
+      layer: state.picker
+         ? node('col', {}, [pickerNode(state.picker, COMPOSER_ID)])
+         : state.tray?.tape
+           ? node('col', {}, [tapeNode(items, state.now)])
+           : null,
    };
 }

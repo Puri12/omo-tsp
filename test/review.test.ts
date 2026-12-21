@@ -6,7 +6,10 @@ import { pickChoice, questionAnswers, questionDialog, parseQuestions, setPicked,
 import { childEnv, mergeCapabilities } from '../src/rpc.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { applyEvent, applyTaskLog, applyUiRequest, emptyTranscript, loadMessages, shellBlock, type AgentRun, type Block, type Transcript } from '../src/transcript.ts';
-import { COMPOSER_ID, settleKey, trayRuns, view, type ViewState } from '../src/view.ts';
+import { COMPOSER_ID, settleKey, view, type ViewState } from '../src/view.ts';
+import { fleetItems, type TrayState } from '../src/fleet.ts';
+
+const trayState = (extra: Partial<TrayState> = {}): TrayState => ({ dismissed: new Set(), focus: 0, tape: false, ...extra });
 
 const ev = (event: object): RpcEvent => event as RpcEvent;
 const notices = (t: Transcript): string[] => t.blocks.flatMap(b => (b.kind === 'notice' ? [b.text] : []));
@@ -20,8 +23,8 @@ describe('client capabilities', () => {
       expect(mergeCapabilities('extension_events, question', ['grant_select', 'question'])).toBe('extension_events,question,grant_select');
       expect(mergeCapabilities(undefined, ['question'])).toBe('question');
       const env = childEnv({ OMO_RPC_CLIENT_CAPABILITIES: 'inline_html' });
-      expect(env.OMO_RPC_CLIENT_CAPABILITIES).toBe('inline_html,grant_select,question');
-      expect(env.SENPI_RPC_CLIENT_CAPABILITIES).toBe('grant_select,question');
+      expect(env.OMO_RPC_CLIENT_CAPABILITIES).toBe('inline_html,grant_select,question,extension_events,background_set');
+      expect(env.SENPI_RPC_CLIENT_CAPABILITIES).toBe('grant_select,question,extension_events,background_set');
    });
 });
 
@@ -146,7 +149,7 @@ describe('omo 5.1.149 events', () => {
    test('assistant diagnostics show as muted notices', () => {
       const t = emptyTranscript();
       applyEvent(t, ev({ type: 'message_start', message: { role: 'assistant' } }), 0);
-      applyEvent(t, ev({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', diagnostics: [{ code: 'claude_sdk_oauth_long_context_fallback', details: { message: 'Used the 200K window.' } }] } }), 1);
+      applyEvent(t, ev({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', diagnostics: [{ type: 'claude_sdk_oauth_long_context_fallback', details: { message: 'Used the 200K window.' } }] } }), 1);
       expect(t.blocks.at(-1)).toMatchObject({ kind: 'notice', tone: 'info', text: 'Used the 200K window.' });
    });
 
@@ -230,9 +233,9 @@ describe('view props', () => {
       ];
       t.blocks.push({ kind: 'tool', id: 't', name: 'task', args: {}, status: 'done', output: '', at: 0, agents: runs });
       applyTaskLog(runs[1]!, `${JSON.stringify({ type: 'tool_execution', payload: { tool: 'grep' } })}\n`);
-      expect(trayRuns(t, new Set()).map(({ run }) => run.taskId)).toEqual(['st_fail', 'st_run', 'st_done']);
-      expect(trayRuns(t, new Set(['st_done', 'st_run'])).map(({ run }) => run.taskId)).toEqual(['st_fail', 'st_run']);
-      const { dock, main } = render(t, { tray: { dismissed: new Set(), peek: 'st_run' } });
+      expect(fleetItems(t, new Set()).map(item => item.ref)).toEqual(['st_fail', 'st_run', 'st_done']);
+      expect(fleetItems(t, new Set(['st_done', 'st_run'])).map(item => item.ref)).toEqual(['st_fail', 'st_run']);
+      const { dock, main } = render(t, { tray: trayState({ peek: 'st_run' }) });
       expect(dock).toContain('"role":"omp.tray"');
       expect(dock).toContain('"quiet":false');
       expect(dock).toContain('"peek":"st_run"');
@@ -240,7 +243,7 @@ describe('view props', () => {
       expect(dock).toContain('"role":"omp.hud.activity"');
       expect(main).toContain('"requests":3');
       expect(main).toContain('"name":"grep"');
-      const empty = render(emptyTranscript(), { tray: { dismissed: new Set() } }).dock;
+      const empty = render(emptyTranscript(), { tray: trayState() }).dock;
       expect(empty).toContain('"hidden":true');
       expect(empty).not.toContain('omp.hud.activity');
    });

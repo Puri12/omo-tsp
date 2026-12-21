@@ -71,7 +71,7 @@ describe('command picker', () => {
 
    test('filters by the typed word, names skills as skill commands, and completes the selection', () => {
       const picker = commandPicker(commands, lead('g'));
-      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git', '/thinking', '/session']);
+      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git', '/thinking', '/agents', '/session']);
       expect(pickerKey(picker, key('down'))).toEqual({ type: 'none' });
       expect(pickerKey(picker, key('tab'))).toEqual({ type: 'command', name: 'skill:git' });
       expect(pickerKey(picker, key('a', { text: 'a' }))).toBe('unhandled');

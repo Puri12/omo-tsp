@@ -23,6 +23,18 @@ export interface AgentRun {
    lastTool?: string;
 }
 
+/** Session work that runs on after a turn: a background shell, a detached eval cell. */
+export interface BackgroundJob {
+   id: string;
+   kind: 'bash' | 'eval';
+   title: string;
+   status: 'running' | 'done';
+   startedAt?: number;
+   endedAt?: number;
+   /** The job widget's headline (`120 rendered`) or stage. */
+   headline?: string;
+}
+
 export interface MessageImage {
    data: string;
    mimeType: string;
@@ -120,10 +132,14 @@ export interface Transcript {
    version?: string;
    /** When the provider last sent a byte, while omo reports it silent (`provider_wait`). */
    providerWait?: number;
+   /** Background jobs by id, running and finished, in the order they started. */
+   jobs: Map<string, BackgroundJob>;
+   /** omo's "session continuity disabled" notice shows once per session, as in its TUI. */
+   continuityDisabledShown?: boolean;
 }
 
 export function emptyTranscript(): Transcript {
-   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), queue: [], dialogs: [], stats: {} };
+   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), queue: [], dialogs: [], stats: {}, jobs: new Map() };
 }
 
 const TODO_STATE_ENTRY = 'senpi.todo-state';
@@ -263,11 +279,75 @@ function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now:
    }
 }
 
-/** Recovery notices an assistant message carries in `diagnostics` (`details.message`), shown muted for that turn. */
+const LONG_CONTEXT_FALLBACK = 'claude_sdk_oauth_long_context_fallback';
+const RESUME_FALLBACK = 'claude_sdk_oauth_resume_fallback';
+const SESSION_CONTINUITY = 'claude_sdk_oauth_session_continuity';
+
+/**
+ * The recovery notices an assistant message carries in `diagnostics`, shown muted for that turn as omo's TUI shows
+ * them: a long-context fallback, a lost resume, and a session continuity that was flattened or turned off.
+ */
 function showDiagnostics(t: Transcript, message: Record<string, unknown>): void {
    for (const diagnostic of Array.isArray(message.diagnostics) ? message.diagnostics.map(record) : []) {
-      const text = str(record(diagnostic.details).message);
-      if (text) notice(t, text);
+      const details = record(diagnostic.details);
+      const reason = str(details.reason);
+      if (diagnostic.type === LONG_CONTEXT_FALLBACK)
+         notice(t, str(details.message) ?? 'Claude refused the 1M context window - this request was retried on the same model at 200k');
+      else if (diagnostic.type === RESUME_FALLBACK) notice(t, 'Session continuity lost - resume failed, resent the full conversation');
+      else if (diagnostic.type === SESSION_CONTINUITY && details.kind === 'flatten')
+         notice(t, `Session continuity degraded${reason ? ` (${reason})` : ''}`);
+      else if (diagnostic.type === SESSION_CONTINUITY && details.kind === 'disabled' && (!reason || reason === 'resume_mode_off') && !t.continuityDisabledShown) {
+         t.continuityDisabledShown = true;
+         notice(t, 'Session continuity disabled (resumeMode: off) - resending the conversation each turn');
+      }
+   }
+}
+
+/**
+ * omo's live background set (`background_set`): every item running now. A job that left the set finished; omo does
+ * not say how, so it is done.
+ */
+function applyBackgroundSet(t: Transcript, items: unknown, now: number): void {
+   const live = new Set<string>();
+   for (const item of Array.isArray(items) ? items.map(record) : []) {
+      const id = str(item.id);
+      if (!id) continue;
+      live.add(id);
+      const known = t.jobs.get(id);
+      const started = num(item.startedAtMs);
+      t.jobs.set(id, {
+         ...known,
+         id,
+         kind: item.kind === 'eval_cell' ? 'eval' : 'bash',
+         title: known?.title ?? str(item.description) ?? id,
+         status: 'running',
+         ...(started ? { startedAt: started } : {}),
+      });
+   }
+   for (const job of t.jobs.values())
+      if (job.status === 'running' && !live.has(job.id)) Object.assign(job, { status: 'done', endedAt: now });
+}
+
+/** omo's job widgets (`job_widget_state`, v1): display titles and headlines of long background shells. */
+function applyJobWidgets(t: Transcript, data: Record<string, unknown>, now: number): void {
+   if (data.v !== 1 || !Array.isArray(data.jobs)) return;
+   for (const job of data.jobs.map(record)) {
+      const id = str(job.id);
+      // Task jobs are the subagents the tray already shows from their task calls.
+      if (!id || job.kind !== 'bash' || job.state === 'skipped') continue;
+      const view = record(job.view);
+      const headline = record(view.headline);
+      const known = t.jobs.get(id);
+      const done = job.state === 'done';
+      t.jobs.set(id, {
+         ...known,
+         id,
+         kind: 'bash',
+         title: str(view.title) ?? known?.title ?? id,
+         status: done ? 'done' : (known?.status ?? 'running'),
+         headline: [str(headline.text), str(headline.label)].filter(Boolean).join(' ') || str(view.stage) || known?.headline,
+         ...(done && known?.status !== 'done' ? { endedAt: num(job.updatedAtMs) ?? now } : {}),
+      });
    }
 }
 
@@ -736,6 +816,12 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       case 'provider_wait':
          t.providerWait = num(event.silentSince);
+         return;
+      case 'background_set':
+         applyBackgroundSet(t, event.items, now);
+         return;
+      case 'extension_event':
+         if (event.name === 'job_widget_state') applyJobWidgets(t, record(event.data), now);
          return;
       case 'question_resolved':
          t.dialogs = t.dialogs.filter(dialog => dialog.id !== str(event.id));

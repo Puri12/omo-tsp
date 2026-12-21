@@ -1,32 +1,38 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { contentText } from './transcript.ts';
 
 export interface SessionSummary {
    path: string;
    id: string;
+   /** When the session started (its header). */
    at: number;
+   /** When the session file last changed: its last activity, which omo's `/resume` lists newest first. */
+   modified?: number;
    name?: string;
    firstPrompt?: string;
 }
 
 /** Enough of a session file to reach its header, its auto title and its first prompt. */
 const HEAD_BYTES = 256 * 1024;
+/** The end of a longer file, where a rename made late in the session is. */
+const TAIL_BYTES = 64 * 1024;
 
 const record = (value: unknown): Record<string, unknown> =>
    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 
-export function summarizeSession(path: string, head: string): SessionSummary | undefined {
+/** The session's summary from the start of its file and, for a long file, its end (`tail`), where a late name is. */
+export function summarizeSession(path: string, head: string, tail = ''): SessionSummary | undefined {
    let header: Record<string, unknown> | undefined;
    let name: string | undefined;
    let firstPrompt: string | undefined;
-   for (const line of head.split('\n')) {
+   for (const line of [...head.split('\n'), ...tail.split('\n')]) {
       let entry: Record<string, unknown>;
       try {
          entry = record(JSON.parse(line));
       } catch {
-         // The head ends mid-line.
+         // The head ends mid-line, and the tail starts mid-line.
          continue;
       }
       if (entry.type === 'session') header = entry;
@@ -39,15 +45,28 @@ export function summarizeSession(path: string, head: string): SessionSummary | u
    return { path, id: header.id, at: Number.isFinite(at) ? at : 0, name, firstPrompt };
 }
 
+/** The saved sessions of a folder, the most recently active first, as omo's `/resume` lists them. */
 export async function listSessions(dir: string): Promise<SessionSummary[]> {
    const files = (await readdir(dir)).filter(file => file.endsWith('.jsonl'));
    const sessions = await Promise.all(
-      files.map(async file => {
+      files.map(async (file): Promise<SessionSummary | undefined> => {
          const path = join(dir, file);
-         return summarizeSession(path, await Bun.file(path).slice(0, HEAD_BYTES).text());
+         const [info, head] = await Promise.all([stat(path), Bun.file(path).slice(0, HEAD_BYTES).text()]);
+         const tail = info.size > HEAD_BYTES ? await Bun.file(path).slice(Math.max(HEAD_BYTES, info.size - TAIL_BYTES)).text() : '';
+         const summary = summarizeSession(path, head, tail);
+         return summary && { ...summary, modified: info.mtimeMs };
       })
    );
-   return sessions.filter((session): session is SessionSummary => session !== undefined).sort((a, b) => b.at - a.at);
+   return sessions
+      .filter((session): session is SessionSummary => session !== undefined)
+      .sort((a, b) => (b.modified ?? b.at) - (a.modified ?? a.at));
+}
+
+/** omo's agent folder: the parent of the `sessions` folder that holds `sessionFile`, on any platform. */
+export function agentDirOf(sessionFile: string | undefined): string {
+   for (let dir = sessionFile && dirname(sessionFile); dir && dirname(dir) !== dir; dir = dirname(dir))
+      if (basename(dir) === 'sessions') return dirname(dir);
+   return join(homedir(), '.omo', 'agent');
 }
 
 
@@ -60,8 +79,7 @@ const taskLogPaths = new Map<string, string>();
 export async function readTaskLog(sessionFile: string | undefined, taskId: string): Promise<string | undefined> {
    let path = taskLogPaths.get(taskId);
    if (!path) {
-      const at = sessionFile?.lastIndexOf('/sessions/') ?? -1;
-      const agentDir = sessionFile && at > 0 ? sessionFile.slice(0, at) : join(homedir(), '.omo', 'agent');
+      const agentDir = agentDirOf(sessionFile);
       for await (const found of new Bun.Glob(`projects/*/senpi-task/logs/${taskId}.jsonl`).scan({ cwd: agentDir, absolute: true })) path = found;
       if (!path) return undefined;
       taskLogPaths.set(taskId, path);

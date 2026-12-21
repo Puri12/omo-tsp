@@ -31,7 +31,8 @@ import { listSessions, readTaskLog } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
-import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, treeItems, trustItems, type LocalCommand } from './commands.ts';
+import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, type LocalCommand } from './commands.ts';
+import { TAPE_ID, TRAY_ID, fleetItems, type TrayState } from './fleet.ts';
 import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -60,12 +61,10 @@ import {
    INTERRUPT_ACTION,
    MODEL_CHIP_ACTION,
    SUBMIT_ACTION,
-   TRAY_ID,
    questionInputId,
    settleKey,
    view,
    type Draft,
-   type TrayState,
 } from './view.ts';
 
 const FRAME_MS = 16;
@@ -116,7 +115,9 @@ if (!session) {
    const settled = new Map<string, string>();
    /** Tern's rejections already shown, so one repeated every frame shows once. */
    const rejections = new Set<string>();
-   const tray: TrayState | undefined = session.caps.features.includes('tray') ? { dismissed: new Set() } : undefined;
+   /** What Tern draws beyond v1; a `features` event replaces it (the tray goes while Tern's Agents tray setting is off). */
+   let features = new Set<string>(session.caps.features);
+   const tray: TrayState = { dismissed: new Set(), focus: 0, tape: false };
    let transcript = emptyTranscript();
    const draft: Draft = { text: '', cursor: 0, images: [] };
    const blobs = new Map<string, string>();
@@ -171,7 +172,8 @@ if (!session) {
    const render = (): void => {
       timer = undefined;
       if (editingQueued && !transcript.queue.some(input => input.id === editingQueued?.id)) editingQueued = undefined;
-      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray }));
+      const fleet = features.has('tray') ? tray : undefined;
+      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray: fleet, jobs: features.has('jobs') }));
       settleBlocks();
       const focus = picker && picker.kind !== 'command' ? null : (dialogField()?.id ?? COMPOSER_ID);
       if (focus !== focused) surface.focus((focused = focus));
@@ -288,7 +290,7 @@ if (!session) {
       const omo = rpc;
       omo.onEvent = event => {
          if (event.type === 'command_invocation') commandShown = { name: String((event.command as { name?: unknown } | undefined)?.name ?? ''), answered: false };
-         else if (commandShown && event.type !== 'queue_update') commandShown.answered = true;
+         else if (commandShown && showsSomething(event)) commandShown.answered = true;
          commands = commandsAfter(event, commands);
          if (event.type === 'extension_ui_request') {
             applyUiRequest(transcript, event);
@@ -594,9 +596,10 @@ if (!session) {
       draft.cursor = text.length;
    };
 
-   const chooseListRow = async (purpose: 'fork' | 'tree' | 'trust', id: string): Promise<void> => {
+   const chooseListRow = async (purpose: 'fork' | 'tree' | 'trust' | 'agents', id: string): Promise<void> => {
       if (!rpc) return;
-      if (purpose === 'fork') {
+      if (purpose === 'agents') showFleetItem(id);
+      else if (purpose === 'fork') {
          let text = '';
          const forked = await replaceSession(async omo => {
             const result = (await omo.fork(id)) as { text?: string; cancelled?: boolean } | null;
@@ -673,6 +676,11 @@ if (!session) {
          }
          case 'hotkeys':
             return openHotkeys();
+         case 'agents':
+            // The tray takes the keyboard when it has cards to show; otherwise (no tray, or nothing in it) the list.
+            if (features.has('tray') && fleetItems(transcript, tray.dismissed).length) tray.focus++;
+            else openAgents();
+            return;
          case 'tui-only':
             return void notice(transcript, `/${command.command} works only in omo's own terminal screen. Run \`command omo\` in a terminal for it.`, 'warning');
       }
@@ -865,7 +873,8 @@ if (!session) {
       } else if (key.ctrl && key.name === 'l') {
          openModelPicker().catch(report('Listing models'));
       } else if (key.name === 'escape') {
-         if (editingQueued) cancelQueuedEdit();
+         if (tray.tape) tray.tape = false;
+         else if (editingQueued) cancelQueuedEdit();
          else if (transcript.working || shellRunning()) interrupt();
       } else if (key.name === 'enter' && !key.shift && !key.alt) {
          return send(draft.text);
@@ -894,29 +903,65 @@ if (!session) {
       return true;
    };
 
-   /** A tray action: `act` on the tray node with the card's ref as `value`, or `act=ref` from a card's own button. */
+   /** The agents hub: every subagent and job as a list; choosing one shows its transcript row or its closer look. */
+   const openAgents = (): void => {
+      picker = listPicker(
+         'agents',
+         fleetItems(transcript, new Set()).map(item => ({ id: item.ref, label: `${item.name} · ${item.doing}`, detail: `${item.status} · ${item.ref}` }))
+      );
+   };
+
+   /** Shows a fleet item: a subagent's transcript row, else (a job) its closer look in the tray. */
+   const showFleetItem = (ref: string): void => {
+      const item = fleetItems(transcript, new Set()).find(i => i.ref === ref);
+      if (item?.blockId) surface.reveal(`main.${item.blockId}`, 'start');
+      else if (item && features.has('tray')) {
+         tray.peek = ref;
+         tray.focus++;
+      }
+   };
+
+   /** Stops a running item: a subagent through `/task-kill`, an eval cell by id. omo cannot stop one background shell alone. */
+   const stopFleetItem = (ref: string): void => {
+      const item = fleetItems(transcript, new Set()).find(i => i.ref === ref);
+      if (item?.status !== 'running') return;
+      if (item.item === 'agent') rpc?.killTask(ref, transcript.working).catch(report('Stopping the subagent'));
+      else if (item.job === 'eval') rpc?.stopEvalCell(ref).catch(report('Stopping the eval cell'));
+      else notice(transcript, `omo has no command to stop one background shell (${ref}) from here; /stop all stops every background job, or ask omo to kill it.`, 'warning');
+   };
+
+   /**
+    * A tray or Tape action: `act` on the tray or tape node with the item's ref as `value`, or `act=ref` from a
+    * card's own button.
+    */
    const trayAction = (act: string, value: unknown): void => {
-      if (!tray) return;
       const split = act.indexOf('=');
       const name = split < 0 ? act : act.slice(0, split);
       const ref = split < 0 ? (typeof value === 'string' ? value : '') : act.slice(split + 1);
-      const tool = transcript.blocks.find(block => block.kind === 'tool' && block.agents?.some(run => run.taskId === ref));
-      const run = tool?.kind === 'tool' ? tool.agents?.find(r => r.taskId === ref) : undefined;
       switch (name) {
          case 'tray.peek':
             tray.peek = ref || undefined;
             return;
          case 'tray.open':
          case 'tray.thread':
-            if (tool) surface.reveal(`main.${tool.id}`, 'start');
+            tray.tape = false;
+            showFleetItem(ref);
             return;
          case 'tray.stop':
          case 'tray.kill':
-            if (run?.status === 'running') rpc?.killTask(ref, transcript.working).catch(report('Stopping the subagent'));
+            stopFleetItem(ref);
             return;
-         case 'tray.dismiss':
-            if (run && run.status !== 'running') tray.dismissed.add(ref);
+         case 'tray.dismiss': {
+            const item = fleetItems(transcript, new Set()).find(i => i.ref === ref);
+            if (item && item.status !== 'running') tray.dismissed.add(ref);
             if (tray.peek === ref) tray.peek = undefined;
+            return;
+         }
+         case 'fleet.tape':
+            tray.tape = ref === 'on';
+            return;
+         case 'agents.open':
+            openAgents();
             return;
       }
    };
@@ -952,7 +997,12 @@ if (!session) {
          if (fieldOf(event.id) && event.id !== focused) surface.focus((focused = event.id));
          return true;
       }
-      if (event.ev === 'action' && event.id === TRAY_ID) {
+      if (event.ev === 'unknown' && event.raw.ev === 'features' && Array.isArray(event.raw.features)) {
+         features = new Set(event.raw.features.filter((name): name is string => typeof name === 'string'));
+         if (!features.has('tray')) tray.tape = false;
+         return true;
+      }
+      if (event.ev === 'action' && (event.id === TRAY_ID || event.id === TAPE_ID)) {
          trayAction(event.act ?? '', event.raw.value);
          return true;
       }

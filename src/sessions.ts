@@ -59,7 +59,8 @@ export async function listSessions(dir: string): Promise<SessionSummary[]> {
    );
    return sessions
       .filter((session): session is SessionSummary => session !== undefined)
-      .sort((a, b) => (b.modified ?? b.at) - (a.modified ?? a.at));
+      // Files written within one mtime tick tie; the later-started session goes first then.
+      .sort((a, b) => (b.modified ?? b.at) - (a.modified ?? a.at) || b.at - a.at);
 }
 
 /** omo's agent folder: the parent of the `sessions` folder that holds `sessionFile`, on any platform. */

@@ -6,7 +6,10 @@
  */
 import { node, type Node } from '@stencil-hq/tern';
 import { editDiffHunks, unifiedDiffHunks } from './diff.ts';
+import { fleetItems, jobsNode, tapeNode, trayNode, type TrayState } from './fleet.ts';
+import { compact } from './format.ts';
 import { pickerNode, type Picker } from './picker.ts';
+import { currentQuestion, shownAnswers, type QuestionDialog } from './questions.ts';
 import { toolTodo, type AgentRun, type Block, type Dialog, type MessageImage, type TodoPhase, type Transcript, type TurnUsage } from './transcript.ts';
 
 export interface Draft {
@@ -26,6 +29,10 @@ export interface ViewState {
    editingQueued?: string;
    /** The blob id of an image sent to Tern (`session.blob`), for thumbnails. */
    blobOf(image: MessageImage): string;
+   /** Tern's tray of subagents and jobs, when Tern has the `tray` feature. */
+   tray?: TrayState;
+   /** Tern draws job lines (`jobs` feature). */
+   jobs?: boolean;
 }
 
 export const COMPOSER_ID = 'dock.composer.line.input';
@@ -38,6 +45,9 @@ export const ATTACHMENT_PREFIX = 'dock.composer.attachments.img';
 export const DEQUEUE_ACTION_PREFIX = 'dequeue:';
 export const EDIT_QUEUED_ACTION_PREFIX = 'edit-queued:';
 export const DISMISS_ACTION = 'dismiss';
+
+/** The id of the Other field of question `questionId` in a question dialog. */
+export const questionInputId = (questionId: string): string => `${DIALOG_ID}.${questionId}.other`;
 
 type Tool = Extract<Block, { kind: 'tool' }>;
 type Reply = Extract<Block, { kind: 'reply' }>;
@@ -64,12 +74,6 @@ const capitalize = (name: string): string => name.charAt(0).toUpperCase() + name
 
 function relative(path: string | undefined, cwd: string): string | undefined {
    return path?.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
-}
-
-function compact(n: number): string {
-   if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
-   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
-   return String(n);
 }
 
 function duration(ms: number): string {
@@ -253,7 +257,7 @@ function agentNode(block: Tool, agent: AgentRun, key: string, now: number): Node
       {
          key,
          role: 'omp.agent',
-         name: agent.category ?? 'task',
+         name: agent.name ?? agent.category ?? 'task',
          task: agent.summary,
          status: agent.status,
          ...(agent.model ? { model: agent.model } : {}),
@@ -262,8 +266,9 @@ function agentNode(block: Tool, agent: AgentRun, key: string, now: number): Node
             ...(agent.tokens !== undefined ? { tokens: agent.tokens } : {}),
             ...(running && block.at !== undefined ? { age: now - block.at } : {}),
             ...(agent.took !== undefined ? { took: agent.took } : {}),
+            ...(agent.turns !== undefined ? { requests: agent.turns } : {}),
          },
-         ...(running && agent.activity ? { tool: { name: 'task', intent: agent.activity } } : {}),
+         ...(running && agent.activity ? { tool: { name: agent.lastTool ?? 'task', intent: agent.activity } } : {}),
          collapsible: true,
          collapsed: true,
          ...(prompt ? { hovercard: node('md', { text: prompt }) } : {}),
@@ -293,7 +298,7 @@ function toolNode(block: Tool, now: number, cwd: string, blobOf: ViewState['blob
    const live = block.status === 'running' || block.status === 'pending';
    const look = toolLook(block, now, cwd);
    const pictures = toolPictures(block).map((image, i) =>
-      node('image', { key: `img${i}`, role: 'omp.tool.image', blob: blobOf(image), alt: `image ${i + 1}`, max: { w: '480px', h: '320px' }, actions: { click: 'zoom' } })
+      node('image', { key: `img${i}`, role: 'omp.tool.image', blob: blobOf(image), alt: `image ${i + 1}`, max: { w: '60ch', h: '20lines' }, actions: { click: 'zoom' } })
    );
    const body =
       block.status === 'error' && block.output && !['bash', 'eval'].includes(block.name)
@@ -349,8 +354,8 @@ function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>,
          role: part.live ? 'omp.thinking.live' : 'omp.thinking',
          chatPart: 'thought',
          live: part.live,
+         // No `collapsed`: Tern opens or folds thoughts by its "Fold thinking" setting, as it does omp's.
          collapsible: true,
-         collapsed: true,
          ...(part.took !== undefined ? { took: Math.round(part.took) } : {}),
       },
       [head, node('md', { key: 'body', text: part.text, stream: part.live })]
@@ -385,7 +390,7 @@ function blockNode(block: Block, state: ViewState): Node {
                        'row',
                        { key: 'images', role: 'omp.user.images', gap: 'sm', wrap: true, align: 'start' },
                        block.images.map((image, i) =>
-                          node('image', { key: `i${i}`, blob: state.blobOf(image), alt: `#${i + 1}`, max: { w: '240px', h: '160px' }, actions: { click: 'zoom' } })
+                          node('image', { key: `i${i}`, blob: state.blobOf(image), alt: `#${i + 1}`, max: { w: '30ch', h: '10lines' }, actions: { click: 'zoom' } })
                        )
                     ),
                  ]
@@ -437,9 +442,36 @@ function welcome(version: string | undefined): Node {
    ]);
 }
 
+function questionNode(dialog: QuestionDialog): Node {
+   const current = currentQuestion(dialog);
+   const several = dialog.questions.length > 1;
+   return node(
+      'questions',
+      {
+         key: 'dialog',
+         variant: several ? 'list' : 'inline',
+         step: dialog.step,
+         answers: shownAnswers(dialog),
+         items: dialog.questions.map(q => ({
+            id: q.id,
+            prompt: q.question,
+            ...(q.header && q.header !== q.question ? { description: q.header } : {}),
+            multi: q.multiSelect,
+            other: { placeholder: 'Or type an answer…' },
+            choices: q.options.map(o => ({ value: o.label, label: o.label, ...(o.description ? { detail: o.description } : {}) })),
+         })),
+         submit: 'Answer',
+         hint: `1–9 to pick${several ? ' · Tab / Shift+Tab to move' : ''} · or type an answer · Enter to ${several && dialog.step < dialog.questions.length - 1 ? 'go on' : 'answer'} · Esc to cancel`,
+      },
+      current ? [node('input', { key: `${current.id}.other`, text: dialog.text, cursor: dialog.cursor, placeholder: 'Or type an answer…' })] : []
+   );
+}
+
 function dialogNode(dialog: Dialog): Node {
    const head = dialog.title || (dialog.method === 'confirm' ? 'Confirm' : 'omo asks');
    switch (dialog.method) {
+      case 'question':
+         return questionNode(dialog);
       case 'select':
          return node('questions', {
             key: 'dialog',
@@ -489,6 +521,15 @@ function workingRow(t: Transcript, now: number): Node {
       node('elapsed', { key: 'elapsed', age: t.turn ? Math.max(0, now - t.turn.start) : 0, format: 'short' }),
       node('text', { key: 'sep', role: 'omp.working.sep', text: '·' }),
       node('shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
+      // omo reports a provider that has sent nothing for a while; it clears when bytes resume.
+      ...(t.providerWait !== undefined
+         ? [
+              node('text', { key: 'wait-sep', role: 'omp.working.sep', text: '·' }),
+              node('text', { key: 'wait', spans: [{ t: 'waiting for provider · ', s: 'muted' }] }),
+              node('elapsed', { key: 'wait-age', age: Math.max(0, now - t.providerWait), format: 'short' }),
+              node('text', { key: 'wait-unit', spans: [{ t: ' silent', s: 'muted' }] }),
+           ]
+         : []),
       node('row', { key: 'fill', grow: 1 }),
       node('row', { key: 'stop', role: 'omp.working.stop', gap: 'xs', align: 'center', title: 'Stop  esc', actions: { click: INTERRUPT_ACTION } }, [
          node('kbd', { key: 'key', keys: ['escape'] }),
@@ -559,9 +600,44 @@ function composerBar(t: Transcript): Node {
    ]);
 }
 
+/**
+ * What a finished top-level block shows, to settle it in Tern (so its retention may trim it) and settle it again
+ * after it changes; undefined while it is still live.
+ */
+export function settleKey(block: Block): string | undefined {
+   switch (block.kind) {
+      case 'prompt':
+         return 'prompt';
+      case 'notice':
+         return `${block.tone}|${block.text}`;
+      case 'reply':
+         if (block.parts.some(part => part.live)) return undefined;
+         return `${block.parts.length}|${block.interrupted}|${block.error ?? ''}|${block.usage ? 'usage' : ''}`;
+      case 'tool': {
+         if (block.status === 'pending' || block.status === 'running') return undefined;
+         if (block.agents?.some(run => run.status === 'running')) return undefined;
+         const agents = (block.agents ?? []).map(run => `${run.status}:${run.result?.length ?? 0}:${run.tools ?? ''}:${run.tokens ?? ''}:${run.took ?? ''}:${run.model ?? ''}`).join(',');
+         return `${block.status}|${block.output.length}|${block.aboutAgent ?? ''}|${agents}`;
+      }
+   }
+}
+
+/** The nodes of settled blocks, rebuilt only when what they show changes (`settleKey`), so a frame builds only live blocks. */
+const built = new WeakMap<Block, { key: string; node: Node }>();
+
+function cachedBlockNode(block: Block, state: ViewState): Node {
+   const key = settleKey(block);
+   if (key === undefined) return blockNode(block, state);
+   const cached = built.get(block);
+   if (cached?.key === key) return cached.node;
+   const fresh = blockNode(block, state);
+   built.set(block, { key, node: fresh });
+   return fresh;
+}
+
 export function view(state: ViewState): { main: Node; dock: Node; layer: Node | null } {
    const t = state.transcript;
-   const mainChildren: Node[] = t.blocks.length ? t.blocks.map(block => blockNode(block, state)) : [welcome(t.version)];
+   const mainChildren: Node[] = t.blocks.length ? t.blocks.map(block => cachedBlockNode(block, state)) : [welcome(t.version)];
    const attachments = state.draft.images.length
       ? [
            node(
@@ -592,13 +668,18 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    const aboveWidgets = widgets.filter(widget => widget.placement === 'aboveEditor').map(widgetNode);
    const belowWidgets = widgets.filter(widget => widget.placement === 'belowEditor').map(widgetNode);
    const hasTodo = t.todo.some(phase => phase.items.length);
-   if (t.working || hasTodo)
+   const items = state.tray ? fleetItems(t, state.tray.dismissed) : [];
+   const jobs = state.jobs ? jobsNode(t, state.now) : undefined;
+   // Tern wants the status row whenever the tray has cards, empty when there is nothing to say: a folded tray's dots live in it.
+   if (t.working || hasTodo || items.length || jobs)
       dockChildren.push(
          node('row', { key: 'activity', role: 'omp.hud.activity', chatPart: 'hud', align: 'center', gap: 'sm' }, [
             ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
             ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
          ])
       );
+   if (jobs) dockChildren.push(jobs);
+   if (state.tray) dockChildren.push(trayNode(t, items, state.tray, state.now));
    if (t.queue.length)
       dockChildren.push(
          node(
@@ -665,6 +746,10 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    return {
       main: node('col', { gap: 'md' }, mainChildren),
       dock: node('col', { gap: 'sm' }, dockChildren),
-      layer: state.picker ? node('col', {}, [pickerNode(state.picker, COMPOSER_ID, state.draft.text.length)]) : null,
+      layer: state.picker
+         ? node('col', {}, [pickerNode(state.picker, COMPOSER_ID)])
+         : state.tray?.tape
+           ? node('col', {}, [tapeNode(items, state.now)])
+           : null,
    };
 }

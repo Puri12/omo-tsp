@@ -1,10 +1,13 @@
 import { stripVTControlCharacters } from 'node:util';
+import { parseQuestions, questionDialog, type QuestionDialog } from './questions.ts';
 import type { RpcEvent } from './rpc.ts';
 
 export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled';
 
 export interface AgentRun {
    taskId: string;
+   /** The subagent's own name (`bg-03`, `r20-notices`), when omo reports one. */
+   name?: string;
    summary: string;
    status: 'running' | 'done' | 'failed' | 'aborted';
    category?: string;
@@ -16,6 +19,22 @@ export interface AgentRun {
    prompt?: string;
    /** What a foreground subagent is doing now, from the task tool's progress (`turn 2 (3 tools)`). */
    activity?: string;
+   /** Model requests (turns) the subagent made so far (`run_stats.turns`). */
+   turns?: number;
+   /** The tool the subagent ran last, from its task log. */
+   lastTool?: string;
+}
+
+/** Session work that runs on after a turn: a background shell, a detached eval cell. */
+export interface BackgroundJob {
+   id: string;
+   kind: 'bash' | 'eval';
+   title: string;
+   status: 'running' | 'done';
+   startedAt?: number;
+   endedAt?: number;
+   /** The job widget's headline (`120 rendered`) or stage. */
+   headline?: string;
 }
 
 export interface MessageImage {
@@ -80,6 +99,8 @@ export type Block =
         images?: MessageImage[];
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
+        /** A `!command`'s request id, which omo echoes on its `bash_execution_update`s. */
+        shellId?: string;
      }
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error'; detail?: { head: string; lines: string[] } };
 
@@ -87,7 +108,8 @@ export type TodoStatus = 'pending' | 'active' | 'done' | 'dropped';
 export type TodoPhase = { name: string; items: { text: string; status: TodoStatus }[] };
 
 export type Dialog =
-   | { id: string; method: 'select'; title: string; options: string[]; selected: number }
+   | { id: string; method: 'select'; title: string; options: string[]; selected: number; optionIds?: string[] }
+   | QuestionDialog
    | { id: string; method: 'confirm'; title: string; message: string }
    | { id: string; method: 'input' | 'editor'; title: string; text: string; cursor: number }
    | { id: string; method: 'unsupported'; title: string; message: string; requested: string };
@@ -110,10 +132,16 @@ export interface Transcript {
    turn?: { start: number; input: number; output: number; cost: number };
    stats: SessionStats;
    version?: string;
+   /** When the provider last sent a byte, while omo reports it silent (`provider_wait`). */
+   providerWait?: number;
+   /** Background jobs by id, running and finished, in the order they started. */
+   jobs: Map<string, BackgroundJob>;
+   /** omo's "session continuity disabled" notice shows once per session, as in its TUI. */
+   continuityDisabledShown?: boolean;
 }
 
 export function emptyTranscript(): Transcript {
-   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), queue: [], dialogs: [], stats: {} };
+   return { blocks: [], todo: [], working: false, status: new Map(), widgets: new Map(), queue: [], dialogs: [], stats: {}, jobs: new Map() };
 }
 
 const TODO_STATE_ENTRY = 'senpi.todo-state';
@@ -217,7 +245,7 @@ export function notice(t: Transcript, text: string, tone: 'info' | 'warning' | '
    t.blocks.push({ kind: 'notice', id: freshId('n'), text, tone });
 }
 
-function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now: number): void {
+function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now: number, resolvedName?: string): void {
    const type = str(event.type);
    if (type === 'thinking_start') {
       currentReply(t).parts.push({ type: 'thought', text: '', live: true, at: now });
@@ -242,12 +270,86 @@ function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now:
       const part = currentReply(t).parts.findLast(p => p.type === 'text' && p.live);
       if (part) part.live = false;
    } else if (type === 'toolcall_start' || type === 'toolcall_end') {
+      // omo 5.1.149 sends `id` and `toolName` on `toolcall_start` and `toolCall` on `toolcall_end`; older omo sent the
+      // message so far as `partial`.
       const content = record(event.partial).content;
       const call = record(event.toolCall ?? (Array.isArray(content) ? content[Number(event.contentIndex ?? 0)] : undefined));
-      const id = str(call.id);
+      const id = str(call.id) ?? str(event.id);
       if (!id) return;
-      const tool = upsertTool(t, id, str(call.name) ?? 'tool');
-      if (type === 'toolcall_end') tool.args = record(call.arguments);
+      const tool = upsertTool(t, id, resolvedName ?? str(call.name) ?? str(event.toolName) ?? 'tool');
+      if (type === 'toolcall_end' && 'arguments' in call) tool.args = record(call.arguments);
+   }
+}
+
+const LONG_CONTEXT_FALLBACK = 'claude_sdk_oauth_long_context_fallback';
+const RESUME_FALLBACK = 'claude_sdk_oauth_resume_fallback';
+const SESSION_CONTINUITY = 'claude_sdk_oauth_session_continuity';
+
+/**
+ * The recovery notices an assistant message carries in `diagnostics`, shown muted for that turn as omo's TUI shows
+ * them: a long-context fallback, a lost resume, and a session continuity that was flattened or turned off.
+ */
+function showDiagnostics(t: Transcript, message: Record<string, unknown>): void {
+   for (const diagnostic of Array.isArray(message.diagnostics) ? message.diagnostics.map(record) : []) {
+      const details = record(diagnostic.details);
+      const reason = str(details.reason);
+      if (diagnostic.type === LONG_CONTEXT_FALLBACK)
+         notice(t, str(details.message) ?? 'Claude refused the 1M context window - this request was retried on the same model at 200k');
+      else if (diagnostic.type === RESUME_FALLBACK) notice(t, 'Session continuity lost - resume failed, resent the full conversation');
+      else if (diagnostic.type === SESSION_CONTINUITY && details.kind === 'flatten')
+         notice(t, `Session continuity degraded${reason ? ` (${reason})` : ''}`);
+      else if (diagnostic.type === SESSION_CONTINUITY && details.kind === 'disabled' && (!reason || reason === 'resume_mode_off') && !t.continuityDisabledShown) {
+         t.continuityDisabledShown = true;
+         notice(t, 'Session continuity disabled (resumeMode: off) - resending the conversation each turn');
+      }
+   }
+}
+
+/**
+ * omo's live background set (`background_set`): every item running now. A job that left the set finished; omo does
+ * not say how, so it is done.
+ */
+function applyBackgroundSet(t: Transcript, items: unknown, now: number): void {
+   const live = new Set<string>();
+   for (const item of Array.isArray(items) ? items.map(record) : []) {
+      const id = str(item.id);
+      if (!id) continue;
+      live.add(id);
+      const known = t.jobs.get(id);
+      const started = num(item.startedAtMs);
+      t.jobs.set(id, {
+         ...known,
+         id,
+         kind: item.kind === 'eval_cell' ? 'eval' : 'bash',
+         title: known?.title ?? str(item.description) ?? id,
+         status: 'running',
+         ...(started ? { startedAt: started } : {}),
+      });
+   }
+   for (const job of t.jobs.values())
+      if (job.status === 'running' && !live.has(job.id)) Object.assign(job, { status: 'done', endedAt: now });
+}
+
+/** omo's job widgets (`job_widget_state`, v1): display titles and headlines of long background shells. */
+function applyJobWidgets(t: Transcript, data: Record<string, unknown>, now: number): void {
+   if (data.v !== 1 || !Array.isArray(data.jobs)) return;
+   for (const job of data.jobs.map(record)) {
+      const id = str(job.id);
+      // Task jobs are the subagents the tray already shows from their task calls.
+      if (!id || job.kind !== 'bash' || job.state === 'skipped') continue;
+      const view = record(job.view);
+      const headline = record(view.headline);
+      const known = t.jobs.get(id);
+      const done = job.state === 'done';
+      t.jobs.set(id, {
+         ...known,
+         id,
+         kind: 'bash',
+         title: str(view.title) ?? known?.title ?? id,
+         status: done ? 'done' : (known?.status ?? 'running'),
+         headline: [str(headline.text), str(headline.label)].filter(Boolean).join(' ') || str(view.stage) || known?.headline,
+         ...(done && known?.status !== 'done' ? { endedAt: num(job.updatedAtMs) ?? now } : {}),
+      });
    }
 }
 
@@ -268,6 +370,7 @@ function endAssistantMessage(t: Transcript, message: Record<string, unknown>): v
       notice(t, str(message.errorMessage) ?? 'The request failed.', 'error');
    }
    pruneEmptyReplies(t);
+   showDiagnostics(t, message);
 }
 
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
@@ -327,6 +430,7 @@ function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError
       const run: AgentRun = {
          ...known,
          taskId,
+         name: str(report.name) ?? str(spec.name) ?? known?.name,
          summary: str(report.task_summary) ?? str(spec.task_summary) ?? known?.summary ?? 'Subagent',
          status,
          category: str(report.category) ?? str(spec.category) ?? known?.category,
@@ -335,7 +439,7 @@ function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError
          activity: status === 'running' ? (activityOf(lines[index] ?? '') ?? known?.activity) : undefined,
       };
       const live = [num(report.toolCalls), num(report.tokens)];
-      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls) ?? live[0]], ['tokens', num(stats.total_tokens) ?? live[1]]] as const)
+      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls) ?? live[0]], ['tokens', num(stats.total_tokens) ?? live[1]], ['turns', num(stats.turns)]] as const)
          if (value !== undefined) run[key] = value;
       return Object.fromEntries(Object.entries(run).filter(([, value]) => value !== undefined)) as unknown as AgentRun;
    });
@@ -380,6 +484,7 @@ export function applyTaskLog(run: AgentRun, log: string): void {
    }
    if (!tools) return;
    run.tools = tools;
+   if (last) run.lastTool = last;
    run.activity = `${last} · ${tools} tool call${tools === 1 ? '' : 's'}`;
 }
 
@@ -420,6 +525,7 @@ function applyTaskCompletions(t: Transcript, message: Record<string, unknown>): 
          const stats = record(completion.run_stats);
          Object.assign(run, {
             status: agentStatus(completion.status),
+            name: str(completion.name) ?? run.name,
             model: str(record(completion.resolved_model).display) ?? run.model,
             tools: num(stats.tool_calls),
             tokens: num(stats.total_tokens) ?? num(completion.tokens),
@@ -502,8 +608,16 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): void {
       }
       case 'select': {
          const options = Array.isArray(event.options) ? event.options.map(String) : [];
-         if (options.length) t.dialogs.push({ id, method, title, options, selected: 0 });
+         const ids = Array.isArray(event.optionIds) ? event.optionIds.map(String) : [];
+         if (options.length)
+            t.dialogs.push({ id, method, title, options, selected: 0, ...(ids.length === options.length ? { optionIds: ids } : {}) });
          else t.dialogs.push({ id, method: 'unsupported', title, message: 'omo offered no choices.', requested: method });
+         return;
+      }
+      case 'question': {
+         const questions = parseQuestions(event.questions);
+         if (questions.length) t.dialogs.push(questionDialog(id, title, questions));
+         else t.dialogs.push({ id, method: 'unsupported', title, message: requestSummary(event), requested: method });
          return;
       }
       case 'confirm':
@@ -597,7 +711,8 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       }
       case 'message_update':
-         applyAssistantEvent(t, record(event.assistantMessageEvent), now);
+         t.providerWait = undefined;
+         applyAssistantEvent(t, record(event.assistantMessageEvent), now, str(event.resolvedToolName));
          return;
       case 'message_end': {
          const message = record(event.message);
@@ -634,7 +749,10 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       }
       case 'bash_execution_update': {
-         const shell = t.blocks.findLast(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
+         // omo echoes the `bash` request id; an omo that does not is matched to the latest running command.
+         const id = str(event.id);
+         const running = (block: Block): boolean => block.kind === 'tool' && block.shell !== undefined && block.status === 'running';
+         const shell = (id && t.blocks.findLast(block => running(block) && block.kind === 'tool' && block.shellId === id)) || t.blocks.findLast(running);
          if (shell?.kind === 'tool') shell.output = (shell.output + (str(event.delta) ?? '')).slice(-MAX_OUTPUT);
          return;
       }
@@ -673,8 +791,44 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
             });
          }
          return;
-      case 'extension_error':
-         notice(t, `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`, 'warning');
+      case 'extension_error': {
+         // `error` is the raw message; omo's `notice` is the text meant for a person.
+         const shown = record(event.notice);
+         const title = str(shown.title);
+         const detail = str(shown.detail);
+         notice(
+            t,
+            title || detail ? [title, detail].filter(Boolean).join('\n') : `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`,
+            shown.kind === 'error' ? 'error' : 'warning'
+         );
+         return;
+      }
+      case 'retry_fallback_unavailable': {
+         const reset = num(event.resetAt);
+         notice(
+            t,
+            `${str(event.model) ?? 'The model'} hit a usage limit and has no fallback model: ${str(event.error) ?? 'the request failed.'}${reset ? ` Resets ${new Date(reset).toLocaleString()}.` : ''}`,
+            'error'
+         );
+         return;
+      }
+      case 'transcript_write_failed':
+         notice(t, `The session file did not save a${event.role === 'assistant' ? 'n' : ''} ${str(event.role) ?? 'message'} message, so a reloaded session will not have it: ${str(event.errorMessage) ?? 'unknown error.'}`, 'error');
+         return;
+      case 'session_recovered':
+         notice(t, str(event.notice) ?? `The session file's last record was incomplete and was set aside${str(event.backupPath) ? ` in ${event.backupPath}` : ''}.`, 'warning');
+         return;
+      case 'provider_wait':
+         t.providerWait = num(event.silentSince);
+         return;
+      case 'background_set':
+         applyBackgroundSet(t, event.items, now);
+         return;
+      case 'extension_event':
+         if (event.name === 'job_widget_state') applyJobWidgets(t, record(event.data), now);
+         return;
+      case 'question_resolved':
+         t.dialogs = t.dialogs.filter(dialog => dialog.id !== str(event.id));
          return;
       case 'compaction_start':
       case 'auto_compaction_start':
@@ -698,6 +852,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
       case 'agent_settled':
          t.working = false;
          t.aborting = false;
+         t.providerWait = undefined;
          settleOpenWork(t);
          closeTurn(t, now);
          return;
@@ -742,8 +897,10 @@ export function loadMessages(t: Transcript, data: unknown): void {
                t.blocks.push(tool);
             }
          }
-         if (reply.parts.length === 0) t.blocks.splice(t.blocks.indexOf(reply), 1);
-         else if (message.stopReason === 'aborted') reply.interrupted = true;
+         if (message.stopReason === 'error') reply.error = str(message.errorMessage) ?? 'The request failed.';
+         else if (message.stopReason === 'aborted' && reply.parts.length) reply.interrupted = true;
+         if (reply.parts.length === 0 && reply.error === undefined) t.blocks.splice(t.blocks.indexOf(reply), 1);
+         showDiagnostics(t, message);
       } else if (message.role === 'toolResult') {
          const tool = findTool(t, str(message.toolCallId) ?? '');
          if (!tool) continue;
@@ -758,6 +915,16 @@ export function loadMessages(t: Transcript, data: unknown): void {
          const shell = shellBlock(str(message.command) ?? '', message.excludeFromContext === true, timestamp(message.timestamp) ?? 0);
          finishShell(shell, message);
          t.blocks.push(shell);
+      } else if (message.role === 'compactionSummary' || message.role === 'branchSummary') {
+         const before = compactCount(message.tokensBefore);
+         const lines = (str(message.summary) ?? '').trim().split('\n');
+         t.blocks.push({
+            kind: 'notice',
+            id: freshId('n'),
+            tone: 'info',
+            text: message.role === 'compactionSummary' ? `Context compacted${before ? ` from ${before} tokens` : ''}.` : 'Summary of the branch left behind.',
+            ...(lines.some(Boolean) ? { detail: { head: 'Summary', lines } } : {}),
+         });
       } else if (message.customType === TASK_WAKE_MESSAGE) {
          applyTaskCompletions(t, message);
       } else if (message.role === 'custom') {
@@ -768,7 +935,8 @@ export function loadMessages(t: Transcript, data: unknown): void {
 
 /** A running `!command` block; its output streams in through `bash_execution_update`. */
 export function shellBlock(command: string, hidden: boolean, now: number): Extract<Block, { kind: 'tool' }> {
-   return { kind: 'tool', id: freshId('sh'), name: 'bash', args: { command }, status: 'running', output: '', at: now, shell: hidden ? 'hidden' : 'shared' };
+   const id = freshId('sh');
+   return { kind: 'tool', id, name: 'bash', args: { command }, status: 'running', output: '', at: now, shell: hidden ? 'hidden' : 'shared', shellId: `omo-tsp-${id}` };
 }
 
 /** Settles a `!command` block from omo's `BashResult` (the `bash` response, or a persisted `bashExecution`). */

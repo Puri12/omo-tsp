@@ -153,6 +153,36 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
          },
       });
    },
+   async question() {
+      const result = await ui('question', {
+         questions: [
+            { id: 'db', header: 'Database', question: 'Which database?', options: [{ label: 'PostgreSQL', description: 'Relational' }, { label: 'SQLite', description: 'Embedded' }], multiSelect: false },
+            { id: 'parts', header: 'Parts', question: 'Which parts?', options: [{ label: 'API' }, { label: 'UI' }], multiSelect: true },
+         ],
+         waitForAnswer: true,
+      });
+      await say(`Question answered: \`${JSON.stringify(result.answers)}\`.`);
+   },
+   async jobs() {
+      const started = Date.now();
+      emit({
+         type: 'background_set',
+         items: [
+            { kind: 'bash_session', id: 'bash_1', description: 'npm run dev', startedAtMs: started - 4000 },
+            { kind: 'eval_cell', id: 'cell_1', description: 'Read inputs', startedAtMs: started - 1000 },
+         ],
+      });
+      emit({
+         type: 'extension_event',
+         name: 'job_widget_state',
+         data: { v: 1, jobs: [{ id: 'bash_1', kind: 'bash', state: 'live', updatedAtMs: started, view: { title: 'Dev server', headline: { text: '3', label: 'reloads' } } }] },
+      });
+      await pause(900);
+      emit({ type: 'background_set', items: [{ kind: 'eval_cell', id: 'cell_1', description: 'Read inputs', startedAtMs: started - 1000 }] });
+      await pause(900);
+      emit({ type: 'background_set', items: [] });
+      await say('Jobs started and finished.');
+   },
    async ask() {
       const picked = await ui('select', { title: 'Which retry policy should I use?', options: ['Exponential backoff', 'Fixed delay', 'No retries'] });
       const confirmed = await ui('confirm', { title: 'Apply the change?', message: `This edits **src/config.ts** to use _${String(picked.value ?? 'nothing')}_.` });
@@ -234,6 +264,14 @@ const respond = (id: unknown, command: string, data?: unknown): void => emit({ t
 createInterface({ input: process.stdin }).on('line', line => {
    const request = JSON.parse(line) as Json;
    switch (request.type) {
+      case 'get_protocol_info':
+         return respond(request.id, 'get_protocol_info', {
+            protocolVersion: 1,
+            capabilities: ['session_model_scope', 'eval_cells', 'queued_message_revision', 'background_set'],
+         });
+      case 'eval_cells.stop':
+         respond(request.id, 'eval_cells.stop', { cellId: request.cellId, state: 'cancelled' });
+         return emit({ type: 'background_set', items: [] });
       case 'get_state':
          return respond(request.id, 'get_state', { model, thinkingLevel: thinking, isStreaming: false, sessionName: 'fake session' });
       case 'get_messages':
@@ -269,10 +307,11 @@ createInterface({ input: process.stdin }).on('line', line => {
          return respond(request.id, 'new_session', { cancelled: false });
       case 'prompt': {
          // Extension commands run in place, as omo's do: `command_invocation`, what the command shows, then the answer.
-         const command = /^\/(screen-only|notify-me)\b/.exec(String(request.message))?.[1];
+         const command = /^\/(screen-only|notify-me|task-kill)\b/.exec(String(request.message))?.[1];
          if (command) {
             emit({ type: 'command_invocation', command: { name: command, source: 'extension', syntax: 'slash' } });
             if (command === 'notify-me') emit({ type: 'extension_ui_request', id: `n-${++call}`, method: 'notify', message: 'notify-me ran', notifyType: 'info' });
+            if (command === 'task-kill') emit({ type: 'extension_ui_request', id: `n-${++call}`, method: 'notify', message: `task-kill ran: ${String(request.message)}`, notifyType: 'info' });
             return respond(request.id, 'prompt', { disposition: 'handled' });
          }
          respond(request.id, 'prompt', { disposition: 'started' });
@@ -288,3 +327,4 @@ createInterface({ input: process.stdin }).on('line', line => {
 
 status('eni', '\u001b[1m 🔒 AUTO \u001b[22m claude/opus-5-5');
 status('memory', 'mem: fake 1m ago');
+emit({ type: 'background_set', items: [] });

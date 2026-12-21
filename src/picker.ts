@@ -62,7 +62,7 @@ export interface SessionPicker {
    current?: string;
 }
 
-export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust' | 'hotkeys';
+export type ListPurpose = 'session' | 'fork' | 'tree' | 'trust' | 'hotkeys' | 'agents';
 
 const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; action: string; empty: string }>> = {
    session: { title: 'Sessions', noun: 'sessions', action: 'Open', empty: 'No saved sessions in this folder' },
@@ -70,6 +70,7 @@ const LIST_LOOK: Readonly<Record<ListPurpose, { title: string; noun: string; act
    tree: { title: 'Session tree', noun: 'entries', action: 'Go here', empty: 'The session is empty' },
    trust: { title: 'Project trust', noun: 'choices', action: 'Save', empty: 'Nothing to decide' },
    hotkeys: { title: 'Keyboard shortcuts', noun: 'shortcuts', action: 'Close', empty: 'No shortcuts' },
+   agents: { title: 'Subagents and jobs', noun: 'items', action: 'Show', empty: 'No subagent or background job in this session' },
 };
 
 export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
@@ -80,6 +81,7 @@ export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
  */
 export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'sessions', label: '/sessions', detail: 'Open a saved session from this folder' },
+   { id: 'resume', label: '/resume', detail: 'Open a saved session from this folder (alias of /sessions)' },
    { id: 'new', label: '/new', detail: 'Start a new session' },
    { id: 'compact', label: '/compact', detail: 'Compact the context now, optionally with instructions' },
    { id: 'rename', label: '/rename', detail: 'Rename this session' },
@@ -92,6 +94,7 @@ export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'export', label: '/export', detail: 'Export this session to HTML' },
    { id: 'trust', label: '/trust', detail: 'Save the project trust decision' },
    { id: 'hotkeys', label: '/hotkeys', detail: 'Show the keyboard shortcuts' },
+   { id: 'agents', label: '/agents', detail: 'Subagents and background jobs: the tray, else a list' },
 ];
 
 /** omo's TUI commands with no rpc equivalent: omo-tsp says where to run them instead of failing the prompt. */
@@ -218,7 +221,7 @@ export function sessionPicker(sessions: readonly SessionSummary[], current: stri
    const items = resumable.map(session => ({
       id: session.path,
       label: (session.name ?? session.firstPrompt?.split('\n')[0] ?? 'New session').slice(0, 120),
-      detail: localTime(session.at),
+      detail: localTime(session.modified ?? session.at),
    }));
    return listPicker('session', items, current ?? items[0]?.id, current);
 }
@@ -296,8 +299,12 @@ export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled'
       return { type: 'none' };
    }
    if (picker.kind === 'command') {
-      if ((key.name === 'enter' && !key.shift && !key.alt) || key.name === 'tab')
-         return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
+      if (key.name === 'enter' && !key.shift && !key.alt) {
+         // Nothing matched the word (a command omo-tsp handles itself, an alias, or a typo): let the composer send it.
+         if (!picker.selected) return 'unhandled';
+         return { type: 'command', name: picker.selected };
+      }
+      if (key.name === 'tab') return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
       return 'unhandled';
    }
    if (key.name === 'enter') return chosen(picker);
@@ -330,7 +337,15 @@ export function pickerEvent(picker: Picker, event: { ev: string; act?: string; i
    return { type: 'none' };
 }
 
-export function pickerNode(picker: Picker, composerEditor: string, draftLength: number): Node {
+/**
+ * The part of the draft an inline picker's query stands for, which Tern hides while it draws the query in the bar:
+ * a `/command` or `@file` token without its sigil, or the whole path word.
+ */
+export function tokenRange(token: CommandToken): { from: number; to: number } {
+   return { from: token.kind === 'path' ? token.start : token.start + 1, to: token.end };
+}
+
+export function pickerNode(picker: Picker, composerEditor: string): Node {
    const rows = shown(picker);
    // A project can hold thousands of files: a file picker sends only the rows that match.
    const files = picker.kind === 'command' && picker.token.kind !== 'command';
@@ -354,7 +369,7 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
          ...common,
          total: rows.length,
          noun: 'files',
-         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         anchor: { caret: composerEditor, query: tokenRange(picker.token) },
          search: 'bar',
          query: picker.query,
          preview: 'none',
@@ -364,7 +379,7 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
       return node('picker', {
          ...common,
          noun: 'commands',
-         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         anchor: { caret: composerEditor, query: tokenRange(picker.token) },
          search: 'bar',
          query: picker.query,
          preview: 'none',

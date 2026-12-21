@@ -9,13 +9,13 @@ export type LocalCommand =
    | { name: 'compact'; arg: string }
    | { name: 'rename'; arg: string }
    | { name: 'thinking'; arg: string }
-   | { name: 'copy' | 'session' | 'fork' | 'tree' | 'clone' | 'trust' | 'hotkeys' }
+   | { name: 'copy' | 'session' | 'fork' | 'tree' | 'clone' | 'trust' | 'hotkeys' | 'agents' }
    | { name: 'export'; arg: string }
    | { name: 'tui-only'; command: string };
 
 const ALIASES: Readonly<Record<string, string>> = { name: 'rename', help: 'hotkeys' };
 const WITH_ARG = new Set(['compact', 'rename', 'thinking', 'export']);
-const BARE = new Set(['copy', 'session', 'fork', 'tree', 'clone', 'trust', 'hotkeys']);
+const BARE = new Set(['copy', 'session', 'fork', 'tree', 'clone', 'trust', 'hotkeys', 'agents']);
 
 export function parseLocal(text: string, tuiOnly: readonly string[]): LocalCommand | undefined {
    const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
@@ -115,6 +115,51 @@ export const HOTKEYS = [
    'Ctrl+P: next model; Shift+Tab: next thinking level',
    'Ctrl+G: edit the draft in $VISUAL/$EDITOR (else a Tern file block)',
    '? (empty draft), /hotkeys: this list',
+   '/agents: subagents and background jobs (←← with an empty draft opens the tray)',
    'Ctrl+C: interrupt, else clear the draft, else quit',
    'Ctrl+D (empty draft), /exit: quit',
 ].join('\n');
+
+/**
+ * The command list after an omo event: `commands_changed` carries the new list, `loaded_surfaces_changed` means
+ * extensions or skills changed and the list must be read again (undefined), anything else keeps `cached`.
+ */
+export function commandsAfter(event: { readonly type: string } & Record<string, unknown>, cached: unknown): unknown {
+   if (event.type === 'commands_changed') return Array.isArray(event.commands) ? { commands: event.commands } : undefined;
+   if (event.type === 'loaded_surfaces_changed') return undefined;
+   return cached;
+}
+
+/** Events that say nothing to the person: background bookkeeping an extension command did not cause. */
+const SILENT_EVENTS = new Set([
+   'queue_update',
+   'loaded_surfaces_changed',
+   'commands_changed',
+   'entry_appended',
+   'settings_source_selected',
+   'system_prompt_change',
+   'extension_event',
+   'background_set',
+   'session_info_changed',
+   'model_changed',
+   'thinking_level_changed',
+   'service_tier_changed',
+]);
+/** Extension UI requests that only update standing chrome (the footer, the title), not a command's own output. */
+const SILENT_UI = new Set(['setStatus', 'setTitle', 'setSubagentCost']);
+
+/**
+ * Whether an event between a `command_invocation` and its prompt's response showed the person something. omo answers
+ * the prompt only after the command's handler returned (`command_invocation`, then what it showed, then the
+ * response), so a command whose handler showed nothing most likely drew a terminal-only screen.
+ */
+export function showsSomething(event: { readonly type: string } & Record<string, unknown>): boolean {
+   if (SILENT_EVENTS.has(event.type)) return false;
+   return event.type !== 'extension_ui_request' || !SILENT_UI.has(String(event.method));
+}
+
+/** The command a `widget:<command>` button runs; Tern splits an `=` in the action name into `value`. */
+export function widgetCommand(act: string, value: unknown): string {
+   const command = act.slice('widget:'.length);
+   return value === undefined ? command : `${command}=${String(value)}`;
+}

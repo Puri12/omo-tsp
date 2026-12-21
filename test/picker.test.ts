@@ -71,7 +71,7 @@ describe('command picker', () => {
 
    test('filters by the typed word, names skills as skill commands, and completes the selection', () => {
       const picker = commandPicker(commands, lead('g'));
-      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git', '/thinking', '/session']);
+      expect(shown(picker).map(item => item.label)).toEqual(['/goal', '/skill:git', '/thinking', '/agents', '/session']);
       expect(pickerKey(picker, key('down'))).toEqual({ type: 'none' });
       expect(pickerKey(picker, key('tab'))).toEqual({ type: 'command', name: 'skill:git' });
       expect(pickerKey(picker, key('a', { text: 'a' }))).toBe('unhandled');
@@ -121,7 +121,21 @@ describe('session picker', () => {
    });
 
    test('the command picker offers the omo TUI commands omo-tsp runs itself', () => {
-      expect(shown(commandPicker(commands, lead('sess'))).map(item => item.label)).toEqual(['/sessions', '/session', '/new', '/rename', '/fork', '/tree', '/clone', '/export']);
+      expect(shown(commandPicker(commands, lead('sess'))).map(item => item.label)).toEqual(['/sessions', '/session', '/resume', '/new', '/rename', '/fork', '/tree', '/clone', '/export']);
+   });
+
+   test('/resume is an alias of /sessions and ranks above a description mention', () => {
+      const picker = commandPicker({ commands: [{ name: 'goal', description: 'Set or resume a goal', source: 'extension' }] }, lead('resume'));
+      expect(shown(picker).map(item => item.id)).toEqual(['resume', 'goal']);
+      expect(pickerKey(picker, key('enter'))).toEqual({ type: 'command', name: 'resume' });
+   });
+
+   test('Enter sends an unmatched command instead of only closing the picker', () => {
+      const picker = commandPicker(commands, lead('res'));
+      picker.query = 'zzz';
+      picker.selected = undefined;
+      expect(pickerKey(picker, key('enter'))).toBe('unhandled');
+      expect(pickerKey(picker, key('tab'))).toEqual({ type: 'close' });
    });
 });
 

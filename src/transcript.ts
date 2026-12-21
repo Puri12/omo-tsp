@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
+import { localTime } from './format.ts';
 import { parseQuestions, questionDialog, type QuestionDialog } from './questions.ts';
 import type { RpcEvent } from './rpc.ts';
 
@@ -146,6 +147,8 @@ export interface Transcript {
    fastMode?: boolean;
    /** omo's "session continuity disabled" notice shows once per session, as in its TUI. */
    continuityDisabledShown?: boolean;
+   /** Times show on a 12-hour clock (Tern's `hour12`). */
+   hour12?: boolean;
 }
 
 export function emptyTranscript(): Transcript {
@@ -876,7 +879,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          const reset = num(event.resetAt);
          notice(
             t,
-            `${str(event.model) ?? 'The model'} hit a usage limit and has no fallback model: ${str(event.error) ?? 'the request failed.'}${reset ? ` Resets ${new Date(reset).toLocaleString()}.` : ''}`,
+            `${str(event.model) ?? 'The model'} hit a usage limit and has no fallback model: ${str(event.error) ?? 'the request failed.'}${reset ? ` Resets ${localTime(reset, t.hour12)}.` : ''}`,
             'error'
          );
          return;

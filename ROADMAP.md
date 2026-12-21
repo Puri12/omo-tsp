@@ -96,7 +96,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
 - 미착수(2차 리뷰 잔여): tray
-  elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `hour12`/`reduceMotion`/picker windowing,
+  elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `reduceMotion`/picker windowing,
   복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA
 
 ### Phase 7 — 3차 리뷰 (이슈 #13~#17)
@@ -107,6 +107,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   `answers`+`comment`(공백뿐이면 생략), Esc·Ctrl+C는 comment 없이 이미 준 답을 전송
 - [x] #15 background subagent task log 증분 읽기: task별 byte offset 커서로 늘어난 부분의 완성된 줄만 파싱해
   누적(쓰다 만 줄은 다음 tick에 통째로 다시 읽음), 파일이 줄면 처음부터, 끝난 task의 커서 정리. 값이 바뀔 때만 다시 그림
+- [x] #16 Tern `hour12`: 세션 picker 시각과 usage limit reset 시각을 12시간제(`2026-12-21 3:05 PM`)/24시간제로 표시
 
 ## 남은 업무
 

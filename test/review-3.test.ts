@@ -5,7 +5,9 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { followTaskLog, forgetTaskLog, shouldFollowReplacement, taskLogCursor } from '../src/sessions.ts';
-import { applyTaskLog, applyTaskLogCount, applyUiRequest, emptyTranscript, type AgentRun, type Transcript } from '../src/transcript.ts';
+import { localTime } from '../src/format.ts';
+import { sessionPicker } from '../src/picker.ts';
+import { applyEvent, applyTaskLog, applyTaskLogCount, applyUiRequest, emptyTranscript, type AgentRun, type Transcript } from '../src/transcript.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { DIALOG_EDITOR_ID, view, type ViewState } from '../src/view.ts';
 
@@ -147,5 +149,29 @@ describe('incremental task log (#15)', () => {
       const done = { ...run(), status: 'done' } as AgentRun;
       expect(applyTaskLogCount(done, { tools: 4, lastTool: 'bash' })).toBe(false);
       expect(done.activity).toBeUndefined();
+   });
+});
+
+describe('Tern hour12 (#16)', () => {
+   const at = (h: number, m: number): number => new Date(2026, 11, 21, h, m).getTime();
+
+   test('a 24-hour clock keeps the old format', () => {
+      expect(localTime(at(15, 5))).toBe('2026-12-21 15:05');
+      expect(localTime(at(0, 7), false)).toBe('2026-12-21 00:07');
+   });
+
+   test('a 12-hour clock shows AM/PM, midnight and noon as 12', () => {
+      expect(localTime(at(15, 5), true)).toBe('2026-12-21 3:05 PM');
+      expect(localTime(at(0, 0), true)).toBe('2026-12-21 12:00 AM');
+      expect(localTime(at(12, 0), true)).toBe('2026-12-21 12:00 PM');
+      expect(localTime(at(9, 30), true)).toBe('2026-12-21 9:30 AM');
+   });
+
+   test('the session picker and the usage-limit reset follow the clock', () => {
+      const picker = sessionPicker([{ path: '/s/a.jsonl', id: 'a', at: at(15, 5), firstPrompt: 'hi' }], '/s/a.jsonl', true);
+      expect(JSON.stringify(picker)).toContain('2026-12-21 3:05 PM');
+      const t = { ...emptyTranscript(), hour12: true };
+      applyEvent(t, ev({ type: 'retry_fallback_unavailable', model: 'a/m', error: 'limit', resetAt: at(0, 0) }), 0);
+      expect(t.blocks.flatMap(b => (b.kind === 'notice' ? [b.text] : []))).toEqual(['a/m hit a usage limit and has no fallback model: limit Resets 2026-12-21 12:00 AM.']);
    });
 });

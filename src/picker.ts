@@ -1,5 +1,6 @@
 import { node, type Key, type Node } from '@stencil-hq/tern';
 import { editDraft } from './draft.ts';
+import { localTime } from './format.ts';
 import type { SessionSummary } from './sessions.ts';
 import type { ModelRef } from './transcript.ts';
 
@@ -256,19 +257,13 @@ export function completeCommand(text: string, token: CommandToken, name: string)
    return { text: `${text.slice(0, token.start)}${inserted}${rest}`, cursor: token.start + inserted.length };
 }
 
-const pad = (n: number): string => String(n).padStart(2, '0');
-const localTime = (ms: number): string => {
-   const d = new Date(ms);
-   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
 /** Sessions with neither a prompt nor a name hold nothing to resume, so only the current one of them is listed. */
-export function sessionPicker(sessions: readonly SessionSummary[], current: string | undefined): SessionPicker {
+export function sessionPicker(sessions: readonly SessionSummary[], current: string | undefined, hour12 = false): SessionPicker {
    const resumable = sessions.filter(session => session.firstPrompt || session.name || session.path === current);
    const items = resumable.map(session => ({
       id: session.path,
       label: (session.name ?? session.firstPrompt?.split('\n')[0] ?? 'New session').slice(0, 120),
-      detail: localTime(session.modified ?? session.at),
+      detail: localTime(session.modified ?? session.at, hour12),
    }));
    return listPicker('session', items, current ?? items[0]?.id, current);
 }

@@ -52,6 +52,7 @@ import {
    finishShell,
    type Dialog,
    type MessageImage,
+   type Transcript,
 } from './transcript.ts';
 import {
    ATTACHMENT_PREFIX,
@@ -121,7 +122,7 @@ if (!session) {
    /** What Tern draws beyond v1; a `features` event replaces it (the tray goes while Tern's Agents tray setting is off). */
    let features = new Set<string>(session.caps.features);
    const tray: TrayState = { dismissed: new Set(), focus: 0, tape: false };
-   let transcript = emptyTranscript();
+   let transcript: Transcript = { ...emptyTranscript(), hour12: session.caps.hour12 };
    const draft: Draft = { text: '', cursor: 0, images: [] };
    const blobs = new Map<string, string>();
    const blobOf = (image: MessageImage): string => {
@@ -261,7 +262,7 @@ if (!session) {
       // Status chips and widgets belong to the running extensions, not the session: they stay across a switch, as
       // in omo's TUI, until an extension changes them.
       if (replace) {
-         transcript = { ...emptyTranscript(), status: transcript.status, widgets: transcript.widgets, version: transcript.version };
+         transcript = { ...emptyTranscript(), status: transcript.status, widgets: transcript.widgets, version: transcript.version, hour12: session.caps.hour12 };
          commands = undefined;
          settled.clear();
       }
@@ -466,7 +467,7 @@ if (!session) {
          schedule();
          return;
       }
-      picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile);
+      picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile, session.caps.hour12);
       schedule();
    };
    if (resume && ready) openSessionPicker().catch(report('Listing sessions'));

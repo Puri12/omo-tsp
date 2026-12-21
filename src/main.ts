@@ -27,7 +27,7 @@ import {
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
-import { listSessions, readTaskLog } from './sessions.ts';
+import { listSessions, readTaskLog, shouldFollowReplacement } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { autoTitle } from './title.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
@@ -152,6 +152,8 @@ if (!session) {
    let commandShown: { name: string; answered: boolean } | undefined;
    let reportedStatus: string | undefined;
    let timer: ReturnType<typeof setTimeout> | undefined;
+   /** omo-tsp's own `new_session`/`switch_session`/`fork`/`clone` request is in flight. */
+   let replacing = false;
 
    /** The text field the first dialog shows, with its node id: an input or editor dialog's, or a question's Other field. */
    const dialogField = (): { id: string; field: Editable } | undefined => {
@@ -305,7 +307,19 @@ if (!session) {
          if (event.type === 'command_invocation') commandShown = { name: String((event.command as { name?: unknown } | undefined)?.name ?? ''), answered: false };
          else if (commandShown && showsSomething(event)) commandShown.answered = true;
          commands = commandsAfter(event, commands);
-         if (event.type === 'extension_ui_request') {
+         if (event.type === 'session_replaced') {
+            // An extension (or another connection) swapped the live session; omo pushes nothing else about it.
+            if (shouldFollowReplacement({ replacing, current: sessionFile, event: { sessionFile: event.sessionFile } })) {
+               lastTurn = undefined;
+               loadSession(omo, true)
+                  .then(() => {
+                     const name = (typeof event.sessionName === 'string' && event.sessionName) || transcript.title;
+                     notice(transcript, `omo switched to ${name ? `the session "${name}"` : 'another session'}.`);
+                     schedule();
+                  })
+                  .catch(report('Loading the replaced session'));
+            }
+         } else if (event.type === 'extension_ui_request') {
             applyUiRequest(transcript, event);
             if (event.method === 'set_editor_text') {
                draft.text = transcript.editorText ?? '';
@@ -463,7 +477,13 @@ if (!session) {
    /** Opens another session in omo; false when nothing changed (omo not running, or an extension kept the session). */
    const replaceSession = async (open: (omo: OmoRpc) => Promise<unknown>): Promise<boolean> => {
       if (!rpc || exited) return false;
-      const result = (await open(rpc)) as { cancelled?: boolean } | null;
+      let result: { cancelled?: boolean } | null;
+      replacing = true;
+      try {
+         result = (await open(rpc)) as { cancelled?: boolean } | null;
+      } finally {
+         replacing = false;
+      }
       if (result?.cancelled) notice(transcript, 'An extension kept the current session open.', 'warning');
       else {
          lastTurn = undefined;

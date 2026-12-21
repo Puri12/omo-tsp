@@ -71,6 +71,15 @@ export function agentDirOf(sessionFile: string | undefined): string {
 }
 
 
+/**
+ * Whether a `session_replaced` broadcast needs the transcript read again: not while omo-tsp's own replace request is
+ * in flight (it reads the session after the reply), nor when the session it names is the one already showing.
+ */
+export function shouldFollowReplacement(state: { replacing: boolean; current: string | undefined; event: { sessionFile?: unknown } }): boolean {
+   if (state.replacing) return false;
+   return typeof state.event.sessionFile !== 'string' || state.event.sessionFile !== state.current;
+}
+
 const taskLogPaths = new Map<string, string>();
 
 /**

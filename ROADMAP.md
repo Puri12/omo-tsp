@@ -95,9 +95,14 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - [x] #9 시작 시 `set_client_info { width, capabilities }`로 `interactive_user` role 선언(기존 4개 capability와 env
   `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
-- 미착수(2차 리뷰 잔여): `session_replaced` 처리, `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray
+- 미착수(2차 리뷰 잔여): `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray
   elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `hour12`/`reduceMotion`/picker windowing,
   복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA
+
+### Phase 7 — 3차 리뷰 (이슈 #13~#17)
+
+- [x] #13 `session_replaced`(확장의 `newSession`/`switchSession`/`fork`/`clone`, 다른 연결의 교체)를 따라 transcript·제목·
+  resume 기록을 다시 읽고 notice를 남김. omo-tsp 자신의 교체 요청 중이거나 이미 그 세션이면 무시. fake omo `replaced` 시나리오
 
 ## 남은 업무
 
@@ -269,6 +274,7 @@ Tern composer에 시나리오 이름을 입력합니다.
 | `unsupported` | 빈 select·모르는 dialog의 Dismiss, 모르는 fire-and-forget 요청 notice 갱신 |
 | `stream` | thinking, Markdown 표, fenced code, 목록 |
 | `lifecycle` | widget, editor text, subagent cost, compaction, retry, fallback, custom wake |
+| `replaced` | 확장이 세션을 바꾼 `session_replaced` 방송 |
 
 ## 검증 기준
 

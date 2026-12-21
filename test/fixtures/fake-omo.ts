@@ -227,6 +227,10 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'The build failed, so I tried' } });
       emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: 'Provider error: 529 overloaded' } });
    },
+   async replaced() {
+      // An extension swapping the live session (`ctx.newSession()`), which omo announces only by this broadcast.
+      emit({ type: 'session_replaced', replacedSessionId: 'old', replacedSessionFile: '/tmp/fake-old.jsonl', durableSessionId: 'new', sessionFile: '/tmp/fake-replaced.jsonl', cwd: process.cwd(), sessionName: 'replaced by extension' });
+   },
    async lifecycle() {
       status('fixture', 'Phase 4 fixture');
       emit({ type: 'extension_ui_request', id: `w-${++call}`, method: 'setWidget', widgetKey: 'phase4', widgetLines: ['Phase 4 fixture', 'Lifecycle events'], widgetPlacement: 'aboveEditor', widgetActions: [{ label: 'Run check', command: '/phase4-check' }] });

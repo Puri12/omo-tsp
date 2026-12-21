@@ -35,6 +35,10 @@ export interface BackgroundJob {
    endedAt?: number;
    /** The job widget's headline (`120 rendered`) or stage. */
    headline?: string;
+   /** The job widget's stage line, its blocks (`spark`, `bars`, `meter`, `stat`, `grid`, `text`) and output lines. */
+   stage?: string;
+   blocks?: Record<string, unknown>[];
+   lines?: string[];
 }
 
 export interface MessageImage {
@@ -76,7 +80,9 @@ export interface ModelRef {
 
 export type ReplyPart =
    | { type: 'thought'; text: string; live: boolean; at: number; took?: number }
-   | { type: 'text'; text: string; live: boolean };
+   | { type: 'text'; text: string; live: boolean }
+   /** The agent's handoff block (`message_end.handoffs`), folded to a row naming `now` and `next`. */
+   | { type: 'handoff'; block: string; now?: string; next?: string; live: false };
 
 export type Block =
    | { kind: 'prompt'; id: string; text: string; images: MessageImage[] }
@@ -136,6 +142,8 @@ export interface Transcript {
    providerWait?: number;
    /** Background jobs by id, running and finished, in the order they started. */
    jobs: Map<string, BackgroundJob>;
+   /** Requests run at the priority ("fast") service tier (`get_state.fastMode`, `service_tier_changed`). */
+   fastMode?: boolean;
    /** omo's "session continuity disabled" notice shows once per session, as in its TUI. */
    continuityDisabledShown?: boolean;
 }
@@ -341,6 +349,8 @@ function applyJobWidgets(t: Transcript, data: Record<string, unknown>, now: numb
       const headline = record(view.headline);
       const known = t.jobs.get(id);
       const done = job.state === 'done';
+      const blocks = Array.isArray(view.blocks) ? view.blocks.map(record).filter(block => JOB_BLOCKS.has(str(block.kind) ?? '')) : undefined;
+      const lines = Array.isArray(view.lines) ? view.lines.filter((line): line is string => typeof line === 'string') : undefined;
       t.jobs.set(id, {
          ...known,
          id,
@@ -348,12 +358,48 @@ function applyJobWidgets(t: Transcript, data: Record<string, unknown>, now: numb
          title: str(view.title) ?? known?.title ?? id,
          status: done ? 'done' : (known?.status ?? 'running'),
          headline: [str(headline.text), str(headline.label)].filter(Boolean).join(' ') || str(view.stage) || known?.headline,
+         ...(str(view.stage) ? { stage: str(view.stage) } : {}),
+         ...(blocks?.length ? { blocks } : {}),
+         ...(lines?.length ? { lines } : {}),
          ...(done && known?.status !== 'done' ? { endedAt: num(job.updatedAtMs) ?? now } : {}),
       });
    }
 }
 
-function endAssistantMessage(t: Transcript, message: Record<string, unknown>): void {
+/** The job widget block kinds omo-tsp draws; others are ignored, as omo asks. */
+const JOB_BLOCKS = new Set(['spark', 'bars', 'meter', 'stat', 'grid', 'text']);
+
+/**
+ * Folds each handoff block of a finished reply: the paragraph becomes its `answer` as reply text, then a `Handoff`
+ * row naming `now` and `next` that opens to the block as written.
+ */
+function foldHandoffs(reply: Extract<Block, { kind: 'reply' }>, handoffs: unknown): void {
+   for (const handoff of Array.isArray(handoffs) ? handoffs.map(record) : []) {
+      const block = str(handoff.block);
+      if (!block) continue;
+      const at = reply.parts.findIndex(part => part.type === 'text' && part.text.includes(block));
+      const part = reply.parts[at];
+      if (part?.type !== 'text') continue;
+      const split = part.text.indexOf(block);
+      const before = part.text.slice(0, split).trimEnd();
+      const after = part.text.slice(split + block.length).trimStart();
+      const answer = str(handoff.answer);
+      const row: ReplyPart = { type: 'handoff', block, live: false, ...(str(handoff.now) ? { now: str(handoff.now) } : {}), ...(str(handoff.next) ? { next: str(handoff.next) } : {}) };
+      const text = (value: string): ReplyPart[] => (value ? [{ type: 'text', text: value, live: false }] : []);
+      reply.parts.splice(at, 1, ...text([before, answer].filter(Boolean).join('\n\n')), row, ...text(after));
+   }
+}
+
+/** `skill_invocation`: the skills a prompt expanded, in order, as one muted line. */
+function showSkills(t: Transcript, skills: unknown): void {
+   const names = (Array.isArray(skills) ? skills.map(record) : []).flatMap(skill => {
+      const name = str(skill.name);
+      return name ? [`${name}${str(skill.syntax) ? ` (${str(skill.syntax)})` : ''}`] : [];
+   });
+   if (names.length) notice(t, `Skill${names.length > 1 ? 's' : ''}: ${names.join(', ')}`);
+}
+
+function endAssistantMessage(t: Transcript, message: Record<string, unknown>, handoffs?: unknown): void {
    const last = t.blocks.findLast(b => b.kind === 'reply');
    const stop = str(message.stopReason);
    const usage = record(message.usage);
@@ -364,6 +410,7 @@ function endAssistantMessage(t: Transcript, message: Record<string, unknown>): v
    }
    if (last?.kind === 'reply') {
       for (const part of last.parts) part.live = false;
+      foldHandoffs(last, handoffs);
       if (stop === 'error') last.error = str(message.errorMessage) ?? 'The request failed.';
       if (stop === 'aborted') last.interrupted = true;
    } else if (stop === 'error') {
@@ -716,9 +763,15 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       case 'message_end': {
          const message = record(event.message);
-         if (message.role === 'assistant') endAssistantMessage(t, message);
+         if (message.role === 'assistant') endAssistantMessage(t, message, event.handoffs);
          return;
       }
+      case 'skill_invocation':
+         showSkills(t, event.skills);
+         return;
+      case 'service_tier_changed':
+         t.fastMode = event.fastMode === true;
+         return;
       case 'tool_execution_start': {
          const tool = upsertTool(t, str(event.toolCallId) ?? freshId('t'), str(event.toolName) ?? 'tool');
          tool.args = record(event.args);
@@ -827,9 +880,14 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
       case 'extension_event':
          if (event.name === 'job_widget_state') applyJobWidgets(t, record(event.data), now);
          return;
-      case 'question_resolved':
-         t.dialogs = t.dialogs.filter(dialog => dialog.id !== str(event.id));
+      case 'question_resolved': {
+         const open = t.dialogs.find(dialog => dialog.id === str(event.id));
+         t.dialogs = t.dialogs.filter(dialog => dialog !== open);
+         // A question that ends unanswered says so instead of vanishing from the composer.
+         if (open && (event.outcome === 'timed_out' || event.outcome === 'cancelled'))
+            notice(t, `The question${open.title ? ` "${open.title}"` : ''} ${event.outcome === 'timed_out' ? 'timed out' : 'was cancelled'} without an answer.`, 'warning');
          return;
+      }
       case 'compaction_start':
       case 'auto_compaction_start':
          notice(t, `Compacting the context…${str(event.reason) ? ` (${event.reason})` : ''}`);

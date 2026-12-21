@@ -5,6 +5,7 @@
  * `errors` or `stream`. Event shapes are copied from captures of omo 5.1.101.
  */
 import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
 
 type Json = Record<string, unknown>;
 
@@ -24,7 +25,7 @@ const ui = (method: string, fields: Json): Promise<Json> => {
 const status = (statusKey: string, statusText?: string): void =>
    emit({ type: 'extension_ui_request', id: `st-${++call}`, method: 'setStatus', statusKey, ...(statusText ? { statusText } : {}) });
 
-async function say(text: string, thought?: string): Promise<void> {
+async function say(text: string, thought?: string, handoffs?: unknown[]): Promise<void> {
    emit({ type: 'message_start', message: { role: 'assistant', content: [] } });
    if (thought) {
       emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start' } });
@@ -40,7 +41,7 @@ async function say(text: string, thought?: string): Promise<void> {
       await pause(30);
    }
    emit({ type: 'message_update', assistantMessageEvent: { type: 'text_end' } });
-   emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] } });
+   emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] }, ...(handoffs ? { handoffs } : {}) });
 }
 
 type Partial = string | { text: string; details: Json };
@@ -175,7 +176,28 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({
          type: 'extension_event',
          name: 'job_widget_state',
-         data: { v: 1, jobs: [{ id: 'bash_1', kind: 'bash', state: 'live', updatedAtMs: started, view: { title: 'Dev server', headline: { text: '3', label: 'reloads' } } }] },
+         data: {
+            v: 1,
+            jobs: [
+               {
+                  id: 'bash_1',
+                  kind: 'bash',
+                  state: 'live',
+                  updatedAtMs: started,
+                  view: {
+                     title: 'Dev server',
+                     headline: { text: '3', label: 'reloads' },
+                     stage: 'watching src/',
+                     blocks: [
+                        { kind: 'meter', label: 'build', value: 0.6, text: '6 / 10' },
+                        { kind: 'spark', label: 'reload ms', values: [120, 80, 95, 60] },
+                        { kind: 'stat', label: 'errors', text: '0' },
+                     ],
+                     lines: ['[vite] page reload src/main.ts', '[vite] hmr update /src/app.css'],
+                  },
+               },
+            ],
+         },
       });
       await pause(900);
       emit({ type: 'background_set', items: [{ kind: 'eval_cell', id: 'cell_1', description: 'Read inputs', startedAtMs: started - 1000 }] });
@@ -217,7 +239,12 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({ type: 'retry_fallback_applied', from: 'a/model', to: 'b/model', reason: 'transient', chainKey: 'a/model' });
       emit({ type: 'retry_fallback_exhausted', chainKey: 'a/model', lastError: 'all fallback models failed', failures: [{ model: 'a/model', reason: 'billing', error: '400 out of extra usage' }, { model: 'b/model', reason: 'transient', error: 'Connection error.' }] });
       emit({ type: 'message_start', message: { role: 'custom', customType: 'omo-senpi:wake', details: { producerDetails: [] } } });
-      await say('Phase 4 lifecycle fixture complete.', 'Checking every lifecycle event is visible.');
+      emit({ type: 'service_tier_changed', tier: 'priority', fastMode: true });
+      emit({ type: 'skill_invocation', skills: [{ name: 'debugging', syntax: 'dollar' }, { name: 'review', syntax: 'slash' }] });
+      const handoff = 'Ask: check every lifecycle event - wanted: each one visible. For you: they all render. Now: Report the result. Next: Run the jobs scenario.';
+      await say(`Phase 4 lifecycle fixture complete.\n\n${handoff}`, 'Checking every lifecycle event is visible.', [
+         { shape: 'claude', block: handoff, answer: 'they all render.', now: 'Report the result.', next: 'Run the jobs scenario.', contentIndex: 0 },
+      ]);
    },
    async stream() {
       await say(
@@ -253,9 +280,9 @@ async function runPrompt(message: string): Promise<void> {
 }
 
 const models = [
-   { id: 'cc/claude-opus-5-5', provider: 'puri-rm-rf', name: 'Claude Opus 5.5 (rm-rf)' },
-   { id: 'cc/claude-haiku-5-5', provider: 'puri-rm-rf', name: 'Claude Haiku 5.5 (rm-rf)' },
-   { id: 'gpt-5.5', provider: 'openai', name: 'GPT-5.5' },
+   { id: 'cc/claude-opus-5-5', provider: 'puri-rm-rf', name: 'Claude Opus 5.5 (rm-rf)', supportedThinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
+   { id: 'cc/claude-haiku-5-5', provider: 'puri-rm-rf', name: 'Claude Haiku 5.5 (rm-rf)', supportedThinkingLevels: ['off', 'low', 'medium'] },
+   { id: 'gpt-5.5', provider: 'openai', name: 'GPT-5.5', supportedThinkingLevels: ['off'] },
    { id: 'gemini-3-pro', provider: 'google', name: 'Gemini 3 Pro' },
 ];
 
@@ -263,7 +290,10 @@ const respond = (id: unknown, command: string, data?: unknown): void => emit({ t
 
 createInterface({ input: process.stdin }).on('line', line => {
    const request = JSON.parse(line) as Json;
+   if (process.env.FAKE_OMO_RECORD) appendFileSync(process.env.FAKE_OMO_RECORD, `${line}\n`);
    switch (request.type) {
+      case 'set_client_info':
+         return request.id === undefined ? undefined : respond(request.id, 'set_client_info', { role: 'interactive_user' });
       case 'get_protocol_info':
          return respond(request.id, 'get_protocol_info', {
             protocolVersion: 1,
@@ -273,7 +303,11 @@ createInterface({ input: process.stdin }).on('line', line => {
          respond(request.id, 'eval_cells.stop', { cellId: request.cellId, state: 'cancelled' });
          return emit({ type: 'background_set', items: [] });
       case 'get_state':
-         return respond(request.id, 'get_state', { model, thinkingLevel: thinking, isStreaming: false, sessionName: 'fake session' });
+         return respond(request.id, 'get_state', { model, thinkingLevel: thinking, isStreaming: false, sessionName: 'fake session', fastMode: false });
+      case 'get_fast_mode':
+         return respond(request.id, 'get_fast_mode', { enabled: false, serviceTier: 'default' });
+      case 'get_session_stats':
+         return respond(request.id, 'get_session_stats', { contextUsage: { tokens: 1200, contextWindow: 200_000 }, cost: 0 });
       case 'get_messages':
          return respond(request.id, 'get_messages', { messages: [] });
       case 'get_available_models':

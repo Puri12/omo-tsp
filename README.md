@@ -77,9 +77,13 @@ Markdown rendering is delegated to Tern so omo-tsp stays consistent with the res
 This table is the current implementation boundary. `Partial` means the main path works but some data is
 lost or simplified, especially when a session is reopened with `--continue`.
 
+Full QA was done against omo 5.1.149. The installed omo 5.1.169's `rpc.md` was diffed against it: it adds
+`cancel_for_run`, an optional `durable_session_id`, and worktree/branch fields in `list_sessions`, none of which
+change what omo-tsp sends; a full QA on 5.1.169 is still pending.
+
 | Area | Status | Current behavior | Remaining gap |
 | --- | --- | --- | --- |
-| Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively | None known |
+| Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively; a reply's handoff block (`message_end.handoffs`) folds into a muted `Handoff` row naming now and next, its answer kept as text; the connection declares the `interactive_user` role (`set_client_info`, omo 5.1.149+), so typed `prompt`/`steer`/`follow_up` count as user input and omo.js keywords (`ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research`) expand as in omo's TUI | A restored session shows handoff blocks as written (omo parses history only through its own exported helper) |
 | Thinking blocks | Supported | Live `Thinking…` section, then collapsible `Thought for Ns` | Restored thoughts have no original duration |
 | Tool cards | Supported | Status, timer, target, output and tool-specific cards | Unknown tools use a generic card |
 | Tool history after `--continue` | Partial | Tool name, arguments, output, details and timing are restored when persisted | Missing fields depend on the session format |
@@ -87,12 +91,12 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
 | Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
-| Questions and dialogs | Supported | Select, confirm, input, editor and structured `question` dialogs in the composer (`grant_select` and `question` capabilities advertised); a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | A question's free-text comment is not collected |
-| Background jobs | Supported | `background_set` and `job_widget_state` fold into `omp.hud.jobs` lines and tray cards; an eval cell stops through `eval_cells.stop` | omo has no RPC command to stop one background shell alone |
-| Subagent tray and Work Tape | Supported | `omp.tray` cards for subagents and jobs (peek, open, stop, dismiss), `/agents`, and the Work Tape overlay with lanes and spans | `tray.retry` has no omo equivalent |
+| Questions and dialogs | Supported | Select, confirm, input, editor and structured `question` dialogs in the composer (`grant_select` and `question` capabilities advertised); a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you; a question that times out or is cancelled leaves a notice | A question's free-text comment is not collected |
+| Background jobs | Supported | `background_set` and `job_widget_state` fold into `omp.hud.jobs` lines and tray cards; a job's card has an Output button whose closer look shows its widget (stage, meter, spark/bars, stat, grid, text) and its output as `omp.tray.out`; an eval cell stops through `eval_cells.stop` | omo has no RPC command to stop one background shell alone |
+| Subagent tray and Work Tape | Supported | `omp.tray` cards for running, failed and stopped subagents and jobs (peek, open, stop, dismiss), finished subagents grouped into one `done` card whose closer look lists each, finished jobs keeping their own card and Output; `/agents`, and the Work Tape overlay with lanes and spans | `tray.retry` has no omo equivalent: a failed lane's Retry says so |
 | Recovery diagnostics | Supported | Long-context, resume-fallback and session-continuity diagnostics mirror omo's TUI notices | Other diagnostic types stay hidden |
 | Tern retention | Supported | Finished top-level blocks are settled and their nodes cached until what they show changes | Tern can still drop old settled blocks under its budget |
-| Models and thinking levels | Supported | Model picker, thinking slider, Ctrl+P and Shift+Tab | Fallback chains show as notices, the full failure list in a folded section |
+| Models and thinking levels | Supported | Model picker whose thinking slider follows the highlighted model's own `supportedThinkingLevels`, Ctrl+P and Shift+Tab; a switch omo refuses, or a held switch it cancels (`model_change_cancelled`), restores what omo runs; fast mode shows beside the model | Fallback chains show as notices, the full failure list in a folded section |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |
 | Compaction | Supported | Start, success, cancellation, failure and token summary notices | Requires a context large enough to trigger compaction |
 | Status bar (`setStatus`) | Supported | Status chips, including pi-eni's mode pill | Widget-specific layout is separate |
@@ -104,9 +108,10 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
 | Tern restart resume (OSC 7577) | Supported | Reports the current session as the pane's resume command, updated by a fresh session, `/new`, `/resume` and `--resume`; Tern reopens omo-tsp with `--session <file>` when the session daemon restarts; a user quit clears it | Tern restores after a daemon restart, not when a window reopens on a live daemon |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
-| Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` and the other terminal-only screens show where to run them |
+| Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`, `/exit`, `/quit`; `/login`, `/settings` and the other terminal-only screens show where to run them |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
-| `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands | None known |
+| `/` commands and skills | Supported | `/` opens the command picker at the start of the draft; mid-sentence it offers skills and inserts `$skill:name`, which omo expands; the skills a prompt expanded show as a muted notice (`skill_invocation`) | None known |
+| Session stats | Supported | The context meter and cost update after each assistant message during a turn, not only when it settles | None known |
 | Composer extras | Supported | Plain text, paste, `/` commands, `!command`, `@` file search and Tab path completion | None known |
 | Queued messages | Supported | While omo works, Enter steers and Alt+Enter queues a follow-up; queued messages show above the composer with ✎ to edit in place and × to remove; Alt+Up or an interrupt brings them back to the composer | None known |
 | pi plugin screens | Supported | A bare plugin command opens the arguments the plugin itself offers (`getArgumentCompletions`, read in a short-lived helper process); a command that draws its own terminal screen opens in plain omo in a split below | That split is a separate omo session: only what the command saves (settings, files) carries over |
@@ -134,6 +139,8 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: Tern 1.0.1 alignment (picker token anchors, image bounds, session-scoped models, Tern `error`/`gone`/`focus`)
 - Complete: structured `question` dialogs, background jobs, subagent/job tray, Work Tape and `/agents`
 - Complete: Tern restart resume (OSC 7577) follows the current session through `/new`, `/resume` and `--resume`
+- Complete: second review (issues #2–#8): per-model thinking levels, job widgets in the tray, switch rollback, live stats, handoffs, skills, fast mode, the done card and `tray.retry`
+- Complete: issue #9: `interactive_user` via `set_client_info`, so `ulw` and the other keyword expansions fire
 
 Every roadmap item is done; see [ROADMAP.md](ROADMAP.md) for what each one covers.
 

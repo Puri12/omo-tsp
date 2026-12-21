@@ -44,7 +44,7 @@ describe('background jobs', () => {
       expect(dock).toContain('"role":"omp.hud.jobs"');
       expect(dock).toContain('"role":"omp.hud.job.name"');
       expect(dock).toContain('"item":"job"');
-      expect(dock).toContain('"item":"agent"');
+      expect(dock).toContain('"item":"done"');
       const layer = json('layer', v.layer);
       expect(layer).toContain('"role":"omp.overlay.tape"');
       expect(layer).toContain('"id":"layer.tape.tape"');

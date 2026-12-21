@@ -959,8 +959,11 @@ export function loadMessages(t: Transcript, data: unknown): void {
          const reply: Extract<Block, { kind: 'reply' }> = { kind: 'reply', id: freshId('r'), parts: [], interrupted: false };
          t.blocks.push(reply);
          for (const part of Array.isArray(message.content) ? message.content.map(record) : []) {
-            if (part.type === 'thinking' && str(part.thinking)) reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0 });
-            else if (part.type === 'text' && str(part.text)) reply.parts.push({ type: 'text', text: str(part.text) ?? '', live: false });
+            if (part.type === 'thinking' && str(part.thinking)) {
+               const started = num(part.startedAt);
+               const ended = num(part.endedAt);
+               reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0, ...(started !== undefined && ended !== undefined ? { took: Math.max(0, ended - started) } : {}) });
+            } else if (part.type === 'text' && str(part.text)) reply.parts.push({ type: 'text', text: str(part.text) ?? '', live: false });
             else if (part.type === 'toolCall' && str(part.id)) {
                const tool: Extract<Block, { kind: 'tool' }> = {
                   kind: 'tool',

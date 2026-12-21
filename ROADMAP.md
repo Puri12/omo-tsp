@@ -113,6 +113,11 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 3차 리뷰 결과: 136개 테스트 통과, snapshot 1개 통과, `tsc --noEmit` 통과. 실제 omo/Tern QA는 리뷰어 몫
 
+### Phase 8 — 4차 리뷰 (이슈 #19~#22)
+
+- [x] #19 복원된 세션의 thought에 원래 소요 시간 표시: `get_messages`의 thinking part `startedAt`·`endedAt`(omo 5.1.169,
+  `docs/rpc.md`에는 없음)으로 `Thought for Ns`. 둘 중 하나라도 없으면 기존처럼 `Thought`
+
 ## 남은 업무
 
 우선순위 기준:

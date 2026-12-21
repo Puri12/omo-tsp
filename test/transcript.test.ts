@@ -524,6 +524,26 @@ describe('loadMessages', () => {
       expect(t.blocks[0]).toMatchObject({ details: { patch: '@@ -1,1 +1,1 @@\n-old\n+new\n' } });
    });
 
+   test('restores a thought with its original duration when both timestamps are kept', () => {
+      const t = emptyTranscript();
+      loadMessages(t, {
+         messages: [
+            {
+               role: 'assistant',
+               content: [
+                  { type: 'thinking', thinking: 'timed', startedAt: 1797849329766, endedAt: 1797849332787 },
+                  { type: 'thinking', thinking: 'untimed', startedAt: 1797849329766 },
+               ],
+            },
+         ],
+      });
+      const reply = t.blocks[0];
+      expect(reply?.kind === 'reply' && reply.parts).toEqual([
+         { type: 'thought', text: 'timed', live: false, at: 0, took: 3021 },
+         { type: 'thought', text: 'untimed', live: false, at: 0 },
+      ]);
+   });
+
    test('restores !commands from persisted bashExecution messages', () => {
       const t = emptyTranscript();
       loadMessages(t, {

@@ -84,7 +84,7 @@ change what omo-tsp sends; a full QA on 5.1.169 is still pending.
 | Area | Status | Current behavior | Remaining gap |
 | --- | --- | --- | --- |
 | Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively; a reply's handoff block (`message_end.handoffs`) folds into a muted `Handoff` row naming now and next, its answer kept as text; the connection declares the `interactive_user` role (`set_client_info`, omo 5.1.149+), so typed `prompt`/`steer`/`follow_up` count as user input and omo.js keywords (`ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research`) expand as in omo's TUI | A restored session shows handoff blocks as written (omo parses history only through its own exported helper) |
-| Thinking blocks | Supported | Live `Thinking…` section, then collapsible `Thought for Ns` | Restored thoughts have no original duration |
+| Thinking blocks | Supported | Live `Thinking…` section, then collapsible `Thought for Ns`; restored sessions keep each thought's original duration (`startedAt`/`endedAt`) | None known |
 | Tool cards | Supported | Status, timer, target, output and tool-specific cards | Unknown tools use a generic card |
 | Tool history after `--continue` | Partial | Tool name, arguments, output, details and timing are restored when persisted | Missing fields depend on the session format |
 | `read` output | Supported | File path and content appear in an expandable Read card | None known |

@@ -27,7 +27,7 @@ import {
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
-import { listSessions, readTaskLog } from './sessions.ts';
+import { followTaskLog, forgetTaskLog, listSessions, shouldFollowReplacement, taskLogCursor, type TaskLogCursor } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { autoTitle } from './title.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
@@ -36,12 +36,12 @@ import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSom
 import { TAPE_ID, TRAY_ID, fleetItems, trayAction as applyTrayAction, type TrayState } from './fleet.ts';
 import { changesStats, debounced } from './stats.ts';
 import { loadFastMode, modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
-import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
+import { currentQuestion, openComment, pickChoice, questionAnswers, questionResponse, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
    applyEvent,
    applySessionStats,
-   applyTaskLog,
+   applyTaskLogCount,
    applyUiRequest,
    emptyTranscript,
    loadMessages,
@@ -52,6 +52,7 @@ import {
    finishShell,
    type Dialog,
    type MessageImage,
+   type Transcript,
 } from './transcript.ts';
 import {
    ATTACHMENT_PREFIX,
@@ -121,7 +122,7 @@ if (!session) {
    /** What Tern draws beyond v1; a `features` event replaces it (the tray goes while Tern's Agents tray setting is off). */
    let features = new Set<string>(session.caps.features);
    const tray: TrayState = { dismissed: new Set(), focus: 0, tape: false };
-   let transcript = emptyTranscript();
+   let transcript: Transcript = { ...emptyTranscript(), hour12: session.caps.hour12 };
    const draft: Draft = { text: '', cursor: 0, images: [] };
    const blobs = new Map<string, string>();
    const blobOf = (image: MessageImage): string => {
@@ -152,11 +153,14 @@ if (!session) {
    let commandShown: { name: string; answered: boolean } | undefined;
    let reportedStatus: string | undefined;
    let timer: ReturnType<typeof setTimeout> | undefined;
+   /** omo-tsp's own `new_session`/`switch_session`/`fork`/`clone` request is in flight. */
+   let replacing = false;
 
    /** The text field the first dialog shows, with its node id: an input or editor dialog's, or a question's Other field. */
    const dialogField = (): { id: string; field: Editable } | undefined => {
       const dialog = transcript.dialogs[0];
       if (dialog?.method === 'input' || dialog?.method === 'editor') return { id: DIALOG_EDITOR_ID, field: dialog };
+      if (dialog?.method === 'question' && dialog.stage === 'comment') return { id: DIALOG_EDITOR_ID, field: dialog.comment };
       const question = dialog?.method === 'question' ? currentQuestion(dialog) : undefined;
       return question && dialog ? { id: questionInputId(question.id), field: dialog as QuestionDialog } : undefined;
    };
@@ -177,7 +181,7 @@ if (!session) {
       timer = undefined;
       if (editingQueued && !transcript.queue.some(input => input.id === editingQueued?.id)) editingQueued = undefined;
       const fleet = features.has('tray') ? tray : undefined;
-      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray: fleet, jobs: features.has('jobs') }));
+      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray: fleet, jobs: features.has('jobs'), reduceMotion: session.caps.reduceMotion }));
       settleBlocks();
       const focus = picker && picker.kind !== 'command' ? null : (dialogField()?.id ?? COMPOSER_ID);
       if (focus !== focused) surface.focus((focused = focus));
@@ -258,7 +262,7 @@ if (!session) {
       // Status chips and widgets belong to the running extensions, not the session: they stay across a switch, as
       // in omo's TUI, until an extension changes them.
       if (replace) {
-         transcript = { ...emptyTranscript(), status: transcript.status, widgets: transcript.widgets, version: transcript.version };
+         transcript = { ...emptyTranscript(), status: transcript.status, widgets: transcript.widgets, version: transcript.version, hour12: session.caps.hour12 };
          commands = undefined;
          settled.clear();
       }
@@ -305,7 +309,19 @@ if (!session) {
          if (event.type === 'command_invocation') commandShown = { name: String((event.command as { name?: unknown } | undefined)?.name ?? ''), answered: false };
          else if (commandShown && showsSomething(event)) commandShown.answered = true;
          commands = commandsAfter(event, commands);
-         if (event.type === 'extension_ui_request') {
+         if (event.type === 'session_replaced') {
+            // An extension (or another connection) swapped the live session; omo pushes nothing else about it.
+            if (shouldFollowReplacement({ replacing, current: sessionFile, event: { sessionFile: event.sessionFile } })) {
+               lastTurn = undefined;
+               loadSession(omo, true)
+                  .then(() => {
+                     const name = (typeof event.sessionName === 'string' && event.sessionName) || transcript.title;
+                     notice(transcript, `omo switched to ${name ? `the session "${name}"` : 'another session'}.`);
+                     schedule();
+                  })
+                  .catch(report('Loading the replaced session'));
+            }
+         } else if (event.type === 'extension_ui_request') {
             applyUiRequest(transcript, event);
             if (event.method === 'set_editor_text') {
                draft.text = transcript.editorText ?? '';
@@ -385,14 +401,21 @@ if (!session) {
    const answerSelect = (dialog: Extract<Dialog, { method: 'select' }>): void =>
       answer(dialog, { id: dialog.id, value: dialog.optionIds?.[dialog.selected] ?? dialog.options[dialog.selected] ?? '' });
 
-   /** Sends what the questions were answered with; omo refuses a reply with no answer, so one waits for an answer. */
-   const answerQuestions = (dialog: QuestionDialog): void => {
-      const answers = questionAnswers(dialog);
-      if (Object.keys(answers).length) answer(dialog, { id: dialog.id, answers });
+   /** Moves on to the optional comment; omo refuses a reply with no answer, so one waits for an answer. */
+   const finishQuestions = (dialog: QuestionDialog): void => {
+      if (Object.keys(questionAnswers(dialog)).length) openComment(dialog);
       else notice(transcript, 'Pick or type an answer first, or press Esc to cancel the question.', 'warning');
    };
 
+   /** The comment step: Enter sends answers and comment; Esc sends the answers already given, without a comment. */
+   const commentKey = (dialog: QuestionDialog, key: Key): void => {
+      if (key.name === 'escape' || (key.ctrl && key.name === 'c')) answer(dialog, { id: dialog.id, answers: questionAnswers(dialog) });
+      else if (key.name === 'enter' && !key.shift && !key.alt) answer(dialog, questionResponse(dialog));
+      else edit(DIALOG_EDITOR_ID, dialog.comment, key);
+   };
+
    const dialogKey = (dialog: Dialog, key: Key): void => {
+      if (dialog.method === 'question' && dialog.stage === 'comment') return commentKey(dialog, key);
       const cancel = (): void => answer(dialog, { id: dialog.id, cancelled: true });
       if (key.name === 'escape' || (key.ctrl && key.name === 'c')) return cancel();
       switch (dialog.method) {
@@ -410,7 +433,7 @@ if (!session) {
             const last = dialog.step >= dialog.questions.length - 1;
             if (key.name === 'tab') setQuestionStep(dialog, dialog.step + (key.shift ? -1 : 1));
             else if (key.name === 'enter' && !key.shift && !key.alt) {
-               if (last) answerQuestions(dialog);
+               if (last) finishQuestions(dialog);
                else setQuestionStep(dialog, dialog.step + 1);
             } else if (!dialog.text && Number.isInteger(digit) && digit >= 1 && digit <= 9 && !key.ctrl && !key.alt) pickChoice(dialog, digit - 1);
             else if (question) edit(questionInputId(question.id), dialog, key);
@@ -444,26 +467,42 @@ if (!session) {
          schedule();
          return;
       }
-      picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile);
+      picker = sessionPicker(await listSessions(dirname(sessionFile)), sessionFile, session.caps.hour12);
       schedule();
    };
    if (resume && ready) openSessionPicker().catch(report('Listing sessions'));
 
+   /** How far each running background subagent's task log has been read. */
+   const taskLogs = new Map<string, TaskLogCursor>();
    /** A background subagent reports nothing over rpc while it works, so its task log is read instead. */
    const followTaskLogs = async (): Promise<void> => {
       const runs = transcript.blocks.flatMap(b => (b.kind === 'tool' && b.status !== 'running' && b.agents?.filter(run => run.status === 'running')) || []);
+      const running = new Set(runs.map(run => run.taskId));
+      for (const id of taskLogs.keys())
+         if (!running.has(id)) {
+            taskLogs.delete(id);
+            forgetTaskLog(id);
+         }
+      let changed = false;
       for (const run of runs) {
-         const log = await readTaskLog(sessionFile, run.taskId);
-         if (log) applyTaskLog(run, log);
+         let cursor = taskLogs.get(run.taskId);
+         if (!cursor) taskLogs.set(run.taskId, (cursor = taskLogCursor()));
+         if ((await followTaskLog(sessionFile, run.taskId, cursor)) && applyTaskLogCount(run, cursor)) changed = true;
       }
-      if (runs.length) schedule();
+      if (changed) schedule();
    };
    const taskLogTimer = setInterval(() => followTaskLogs().catch(report('Reading subagent progress')), TASK_LOG_MS);
 
    /** Opens another session in omo; false when nothing changed (omo not running, or an extension kept the session). */
    const replaceSession = async (open: (omo: OmoRpc) => Promise<unknown>): Promise<boolean> => {
       if (!rpc || exited) return false;
-      const result = (await open(rpc)) as { cancelled?: boolean } | null;
+      let result: { cancelled?: boolean } | null;
+      replacing = true;
+      try {
+         result = (await open(rpc)) as { cancelled?: boolean } | null;
+      } finally {
+         replacing = false;
+      }
       if (result?.cancelled) notice(transcript, 'An extension kept the current session open.', 'warning');
       else {
          lastTurn = undefined;
@@ -1056,11 +1095,11 @@ if (!session) {
             dialog.selected = at;
             answerSelect(dialog);
          }
-      } else if (dialog?.method === 'question' && 'id' in event && event.id === DIALOG_ID) {
+      } else if (dialog?.method === 'question' && dialog.stage !== 'comment' && 'id' in event && event.id === DIALOG_ID) {
          const at = (item: unknown): number => dialog.questions.findIndex(q => q.id === item);
          if (event.ev === 'change' && event.item) setPicked(dialog, event.item, event.value);
          else if (event.ev === 'select') setQuestionStep(dialog, at(event.item));
-         else if (event.ev === 'action' && event.act === 'submit') answerQuestions(dialog);
+         else if (event.ev === 'action' && event.act === 'submit') finishQuestions(dialog);
          else if (event.ev === 'action' && (event.act === 'next' || event.act === 'skip')) setQuestionStep(dialog, at(event.raw.item) + 1);
          else if (event.ev === 'action' && event.act === 'back') setQuestionStep(dialog, at(event.raw.item) - 1);
       } else if (dialog?.method === 'confirm' && event.ev === 'action' && (event.act === 'yes' || event.act === 'no')) {

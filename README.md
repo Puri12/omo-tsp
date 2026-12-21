@@ -90,8 +90,8 @@ change what omo-tsp sends; a full QA on 5.1.169 is still pending.
 | `read` output | Supported | File path and content appear in an expandable Read card | None known |
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
-| Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
-| Questions and dialogs | Supported | Select, confirm, input, editor and structured `question` dialogs in the composer (`grant_select` and `question` capabilities advertised); a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you; a question that times out or is cancelled leaves a notice | A question's free-text comment is not collected |
+| Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log, read only as it grows), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
+| Questions and dialogs | Supported | Select, confirm, input, editor and structured `question` dialogs in the composer (`grant_select` and `question` capabilities advertised); a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you; a question that times out or is cancelled leaves a notice; after the last question an optional free-text comment goes with the answers (Enter sends it, Esc sends the answers without one) | None known |
 | Background jobs | Supported | `background_set` and `job_widget_state` fold into `omp.hud.jobs` lines and tray cards; a job's card has an Output button whose closer look shows its widget (stage, meter, spark/bars, stat, grid, text) and its output as `omp.tray.out`; an eval cell stops through `eval_cells.stop` | omo has no RPC command to stop one background shell alone |
 | Subagent tray and Work Tape | Supported | `omp.tray` cards for running, failed and stopped subagents and jobs (peek, open, stop, dismiss), finished subagents grouped into one `done` card whose closer look lists each, finished jobs keeping their own card and Output; `/agents`, and the Work Tape overlay with lanes and spans | `tray.retry` has no omo equivalent: a failed lane's Retry says so |
 | Recovery diagnostics | Supported | Long-context, resume-fallback and session-continuity diagnostics mirror omo's TUI notices | Other diagnostic types stay hidden |
@@ -105,9 +105,10 @@ change what omo-tsp sends; a full QA on 5.1.169 is still pending.
 | Subagent cost updates | Supported | Subagent cost appears in the composer usage footer | None known |
 | Images and pasted attachments | Supported | Attachment pills, thumbnails, zoomable images, and images a tool returns (a Read of a PNG) in its card | Tern's own file preview drops SVG `<text>`; omo-tsp's cards draw it |
 | Custom extension messages | Supported | omo wake/completion messages update subagent rows; messages omo displays (`display: true`, such as a loop-guard warning) show as notices | Hidden ones are model context and stay hidden, as in omo's TUI |
-| Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
+| Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker, their times on the clock Tern reports (`hour12`); open one or start a new one; a session an extension or another connection swaps in (`session_replaced`) is followed too: its transcript, title and resume record | None known |
 | Session title | Supported | The first prompt names a new session once its turn ends (`set_session_name`): the tab title (OSC 2) and the session file carry it; commands and greetings do not name one, `/rename` overrides it, and a resumed or already-named session is left alone | omo's own auto-title never runs over rpc (its extensions write context messages, which omo reads as a resumed session), so the title comes from the prompt text, not from a model |
 | Tern restart resume (OSC 7577) | Supported | Reports the current session as the pane's resume command, updated by a fresh session, `/new`, `/resume` and `--resume`; Tern reopens omo-tsp with `--session <file>` when the session daemon restarts; a user quit clears it | Tern restores after a daemon restart, not when a window reopens on a live daemon |
+| Tern Reduce Motion | Supported | With Reduce Motion on (`caps.reduceMotion`, kept current by Tern's `motion` events), the working row and a live thought drop their spinner and the `Working` label stops shimmering | None known |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`, `/exit`, `/quit`; `/login`, `/settings` and the other terminal-only screens show where to run them |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
@@ -237,7 +238,7 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/arguments.ts`, `src/completion-host.ts` | plugin argument lists, read in a short-lived Bun process |
 | `src/paste.ts` | pasted image data and attachment handling |
 | `test/` | deterministic transcript, view, picker, diff and paste coverage |
-| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `question`, `jobs`, `errors`, `stream` and `lifecycle` event scenarios |
+| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `question`, `jobs`, `errors`, `stream`, `lifecycle` and `replaced` event scenarios |
 
 ## License
 

@@ -33,6 +33,8 @@ export interface ViewState {
    tray?: TrayState;
    /** Tern draws job lines (`jobs` feature). */
    jobs?: boolean;
+   /** The user turned on Reduce Motion: spinners and shimmer are left out. */
+   reduceMotion?: boolean;
 }
 
 export const COMPOSER_ID = 'dock.composer.line.input';
@@ -336,10 +338,10 @@ function turnUsageText(usage: TurnUsage): string {
    return `${parts.join(' · ')} this turn`;
 }
 
-function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>, key: string, now: number): Node {
+function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>, key: string, now: number, reduceMotion: boolean): Node {
    const head = part.live
       ? node('row', { key: 'head', gap: 'sm' }, [
-           node('spinner', { key: 'spin', style: 'starburst', role: 'omp.thinking.spin' }),
+           ...(reduceMotion ? [] : [node('spinner', { key: 'spin', style: 'starburst', role: 'omp.thinking.spin' })]),
            node('text', { key: 't', spans: [{ t: 'Thinking…', s: 'muted' }] }),
            node('elapsed', { key: 'age', age: now - part.at, format: 'short' }),
         ])
@@ -368,10 +370,10 @@ function handoffNode(part: Extract<Reply['parts'][number], { type: 'handoff' }>,
    return node('section', { key, role: 'omp.handoff', head, tone: 'muted', collapsible: true, collapsed: true }, [node('md', { key: 'block', text: part.block })]);
 }
 
-function replyNode(block: Reply, now: number): Node {
+function replyNode(block: Reply, now: number, reduceMotion: boolean): Node {
    const children = block.parts.map((part, i) =>
       part.type === 'thought'
-         ? thoughtNode(part, `p${i}`, now)
+         ? thoughtNode(part, `p${i}`, now, reduceMotion)
          : part.type === 'handoff'
            ? handoffNode(part, `p${i}`)
            : node('md', { key: `p${i}`, text: part.text, stream: part.live })
@@ -408,7 +410,7 @@ function blockNode(block: Block, state: ViewState): Node {
             ...(block.text ? [node('md', { key: 't', text: block.text })] : []),
          ]);
       case 'reply':
-         return replyNode(block, now);
+         return replyNode(block, now, state.reduceMotion === true);
       case 'tool':
          return toolNode(block, now, cwd, state.blobOf);
       case 'notice': {
@@ -452,7 +454,29 @@ function welcome(version: string | undefined): Node {
    ]);
 }
 
+/** The comment step: what was answered, and a field for a note that goes with it. */
+function commentNode(dialog: QuestionDialog): Node {
+   const shown = shownAnswers(dialog);
+   return node('col', { key: 'dialog', gap: 'sm' }, [
+      node('text', { key: 'head', spans: [{ t: dialog.title || 'omo asks', s: 'strong' }] }),
+      ...dialog.questions.flatMap(q => {
+         const answer = shown[q.id];
+         if (answer === undefined) return [];
+         return [
+            node('text', {
+               key: `a.${q.id}`,
+               spans: [{ t: `${q.header || q.question}: `, s: 'muted' }, { t: Array.isArray(answer) ? answer.join(', ') : answer }],
+               wrap: 'word',
+            }),
+         ];
+      }),
+      node('editor', { key: 'ed', text: dialog.comment.text, cursor: dialog.comment.cursor, maxLines: 6, placeholder: 'Add a comment (optional)…' }),
+      node('text', { key: 'keys', text: 'Enter to send · Esc to skip the comment', tone: 'muted' }),
+   ]);
+}
+
 function questionNode(dialog: QuestionDialog): Node {
+   if (dialog.stage === 'comment') return commentNode(dialog);
    const current = currentQuestion(dialog);
    const several = dialog.questions.length > 1;
    return node(
@@ -471,7 +495,7 @@ function questionNode(dialog: QuestionDialog): Node {
             choices: q.options.map(o => ({ value: o.label, label: o.label, ...(o.description ? { detail: o.description } : {}) })),
          })),
          submit: 'Answer',
-         hint: `1–9 to pick${several ? ' · Tab / Shift+Tab to move' : ''} · or type an answer · Enter to ${several && dialog.step < dialog.questions.length - 1 ? 'go on' : 'answer'} · Esc to cancel`,
+         hint: `1–9 to pick${several ? ' · Tab / Shift+Tab to move' : ''} · or type an answer · Enter to ${several && dialog.step < dialog.questions.length - 1 ? 'go on' : 'continue'} · Esc to cancel`,
       },
       current ? [node('input', { key: `${current.id}.other`, text: dialog.text, cursor: dialog.cursor, placeholder: 'Or type an answer…' })] : []
    );
@@ -525,12 +549,12 @@ function dialogNode(dialog: Dialog): Node {
 }
 
 /** The dock's working row as omp draws it: spinner, elapsed time, label, and a Stop control. */
-function workingRow(t: Transcript, now: number): Node {
+function workingRow(t: Transcript, now: number, reduceMotion: boolean): Node {
    return node('row', { key: 'working', role: 'omp.working', chatPart: 'working', align: 'center', gap: 'sm' }, [
-      node('spinner', { key: 'spinner', style: 'starburst', tone: 'accent' }),
+      ...(reduceMotion ? [] : [node('spinner', { key: 'spinner', style: 'starburst', tone: 'accent' })]),
       node('elapsed', { key: 'elapsed', age: t.turn ? Math.max(0, now - t.turn.start) : 0, format: 'short' }),
       node('text', { key: 'sep', role: 'omp.working.sep', text: '·' }),
-      node('shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
+      node(reduceMotion ? 'text' : 'shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
       // omo reports a provider that has sent nothing for a while; it clears when bytes resume.
       ...(t.providerWait !== undefined
          ? [
@@ -685,7 +709,7 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    if (t.working || hasTodo || items.length || jobs)
       dockChildren.push(
          node('row', { key: 'activity', role: 'omp.hud.activity', chatPart: 'hud', align: 'center', gap: 'sm' }, [
-            ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
+            ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now, state.reduceMotion === true)])] : []),
             ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
          ])
       );

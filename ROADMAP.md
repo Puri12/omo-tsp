@@ -75,6 +75,27 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - 남은 것: `tray.retry`(omo에 대응 명령 없음), 셸 background job 하나만 중단(omo RPC에 없음),
   실제로 도는 subagent·background shell·eval cell 상태의 tray/Work Tape/jobs QA
 
+### Phase 6 — 2차 리뷰 (이슈 #2~#8)
+
+- [x] #2 모델 picker의 thinking slider가 선택(하이라이트) 모델의 `supportedThinkingLevels`를 따르고, 지원하지 않는
+  level은 그 모델이 가진 바로 아래 level로 clamp. 다른 모델에서 고른 level은 그 모델을 적용할 때만 보내고, 지원하지
+  않는 level은 보내지 않음. 행에 levels가 없으면 `get_available_thinking_levels`로 fallback
+- [x] #3 `job_widget_state`의 `stage`·`blocks`·`lines` 보관, job 카드 Output 버튼(`tray.thread`), peek에 widget과
+  `omp.tray.out`. fake omo `jobs` 시나리오에 blocks/lines 추가
+- [x] #4 `set_model`·`set_thinking_level` 실패 시 이전 값으로 롤백하고 `get_state`로 재동기화,
+  `model_change_cancelled`(superseded·context-budget·error)에 notice와 재조회
+- [x] #5 턴 중 assistant `message_end`마다 세션 통계 재조회(400ms 디바운스)
+- [x] #6 `skill_invocation` notice, `message_end.handoffs`를 접힌 `Handoff` 행으로, `question_resolved`의
+  `timed_out`·`cancelled` notice, fast mode(`get_state.fastMode`·`get_fast_mode`·`service_tier_changed`) 표시,
+  `/exit`·`/quit` 명령 picker 제안
+- [x] #7 완료된 subagent/job을 Tern `done` 카드(`count`) 하나로 묶고 peek의 `omp.tray.done.item`으로 각각 열기.
+  dismiss는 완료 항목 전체, 실패·중단은 개별 카드 유지
+- [x] #8 Work Tape `tray.retry`: 실패한 항목이면 omo에 재시도 명령이 없다는 warning notice(rpc.md에 retry·재실행,
+  `kill_bash`·`bash_output` 없음 확인)
+- 미착수(2차 리뷰 잔여): `session_replaced` 처리, `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray
+  elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `hour12`/`reduceMotion`/picker windowing,
+  복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA
+
 ## 남은 업무
 
 우선순위 기준:

@@ -175,3 +175,30 @@ describe('Tern hour12 (#16)', () => {
       expect(t.blocks.flatMap(b => (b.kind === 'notice' ? [b.text] : []))).toEqual(['a/m hit a usage limit and has no fallback model: limit Resets 2026-12-21 12:00 AM.']);
    });
 });
+
+describe('Tern reduceMotion (#17)', () => {
+   const thinking = (): Transcript => {
+      const t = emptyTranscript();
+      applyEvent(t, ev({ type: 'agent_start' }), 0);
+      applyEvent(t, ev({ type: 'message_start', message: { role: 'assistant', content: [] } }), 0);
+      applyEvent(t, ev({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start' } }), 0);
+      t.working = true;
+      return t;
+   };
+
+   test('spinners and shimmer show by default', () => {
+      const { main, dock } = render(thinking());
+      expect(main).toContain('"k":"spinner"');
+      expect(dock).toContain('"k":"spinner"');
+      expect(dock).toContain('"k":"shimmer"');
+   });
+
+   test('Reduce Motion drops them and keeps the Working label as text', () => {
+      const { main, dock } = render(thinking(), { reduceMotion: true });
+      expect(main).not.toContain('"k":"spinner"');
+      expect(main).toContain('Thinking…');
+      expect(dock).not.toContain('"k":"spinner"');
+      expect(dock).not.toContain('"k":"shimmer"');
+      expect(dock).toMatch(/"k":"text","p":\{"key":"label","role":"omp\.working\.label"/);
+   });
+});

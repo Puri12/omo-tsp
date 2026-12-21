@@ -181,7 +181,7 @@ if (!session) {
       timer = undefined;
       if (editingQueued && !transcript.queue.some(input => input.id === editingQueued?.id)) editingQueued = undefined;
       const fleet = features.has('tray') ? tray : undefined;
-      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray: fleet, jobs: features.has('jobs') }));
+      surface.render(view({ transcript, draft, ready, now: Date.now(), cwd: process.cwd(), picker, blobOf, editingQueued: editingQueued?.id, tray: fleet, jobs: features.has('jobs'), reduceMotion: session.caps.reduceMotion }));
       settleBlocks();
       const focus = picker && picker.kind !== 'command' ? null : (dialogField()?.id ?? COMPOSER_ID);
       if (focus !== focused) surface.focus((focused = focus));

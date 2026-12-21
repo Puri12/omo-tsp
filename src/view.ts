@@ -33,6 +33,8 @@ export interface ViewState {
    tray?: TrayState;
    /** Tern draws job lines (`jobs` feature). */
    jobs?: boolean;
+   /** The user turned on Reduce Motion: spinners and shimmer are left out. */
+   reduceMotion?: boolean;
 }
 
 export const COMPOSER_ID = 'dock.composer.line.input';
@@ -336,10 +338,10 @@ function turnUsageText(usage: TurnUsage): string {
    return `${parts.join(' · ')} this turn`;
 }
 
-function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>, key: string, now: number): Node {
+function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>, key: string, now: number, reduceMotion: boolean): Node {
    const head = part.live
       ? node('row', { key: 'head', gap: 'sm' }, [
-           node('spinner', { key: 'spin', style: 'starburst', role: 'omp.thinking.spin' }),
+           ...(reduceMotion ? [] : [node('spinner', { key: 'spin', style: 'starburst', role: 'omp.thinking.spin' })]),
            node('text', { key: 't', spans: [{ t: 'Thinking…', s: 'muted' }] }),
            node('elapsed', { key: 'age', age: now - part.at, format: 'short' }),
         ])
@@ -368,10 +370,10 @@ function handoffNode(part: Extract<Reply['parts'][number], { type: 'handoff' }>,
    return node('section', { key, role: 'omp.handoff', head, tone: 'muted', collapsible: true, collapsed: true }, [node('md', { key: 'block', text: part.block })]);
 }
 
-function replyNode(block: Reply, now: number): Node {
+function replyNode(block: Reply, now: number, reduceMotion: boolean): Node {
    const children = block.parts.map((part, i) =>
       part.type === 'thought'
-         ? thoughtNode(part, `p${i}`, now)
+         ? thoughtNode(part, `p${i}`, now, reduceMotion)
          : part.type === 'handoff'
            ? handoffNode(part, `p${i}`)
            : node('md', { key: `p${i}`, text: part.text, stream: part.live })
@@ -408,7 +410,7 @@ function blockNode(block: Block, state: ViewState): Node {
             ...(block.text ? [node('md', { key: 't', text: block.text })] : []),
          ]);
       case 'reply':
-         return replyNode(block, now);
+         return replyNode(block, now, state.reduceMotion === true);
       case 'tool':
          return toolNode(block, now, cwd, state.blobOf);
       case 'notice': {
@@ -547,12 +549,12 @@ function dialogNode(dialog: Dialog): Node {
 }
 
 /** The dock's working row as omp draws it: spinner, elapsed time, label, and a Stop control. */
-function workingRow(t: Transcript, now: number): Node {
+function workingRow(t: Transcript, now: number, reduceMotion: boolean): Node {
    return node('row', { key: 'working', role: 'omp.working', chatPart: 'working', align: 'center', gap: 'sm' }, [
-      node('spinner', { key: 'spinner', style: 'starburst', tone: 'accent' }),
+      ...(reduceMotion ? [] : [node('spinner', { key: 'spinner', style: 'starburst', tone: 'accent' })]),
       node('elapsed', { key: 'elapsed', age: t.turn ? Math.max(0, now - t.turn.start) : 0, format: 'short' }),
       node('text', { key: 'sep', role: 'omp.working.sep', text: '·' }),
-      node('shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
+      node(reduceMotion ? 'text' : 'shimmer', { key: 'label', role: 'omp.working.label', spans: [{ t: 'Working' }] }),
       // omo reports a provider that has sent nothing for a while; it clears when bytes resume.
       ...(t.providerWait !== undefined
          ? [
@@ -707,7 +709,7 @@ export function view(state: ViewState): { main: Node; dock: Node; layer: Node | 
    if (t.working || hasTodo || items.length || jobs)
       dockChildren.push(
          node('row', { key: 'activity', role: 'omp.hud.activity', chatPart: 'hud', align: 'center', gap: 'sm' }, [
-            ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now)])] : []),
+            ...(t.working ? [node('col', { key: 'status', role: 'omp.hud.status' }, [workingRow(t, state.now, state.reduceMotion === true)])] : []),
             ...(hasTodo ? [checklist(t.todo, 'hud', { key: 'todo' })] : []),
          ])
       );

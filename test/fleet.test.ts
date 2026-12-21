@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tree, type Node } from '@stencil-hq/tern';
 import { parseLocal, showsSomething } from '../src/commands.ts';
-import { fleetItems, type TrayState } from '../src/fleet.ts';
+import { fleetAction, fleetItems, type TrayState } from '../src/fleet.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { agentDirOf, listSessions } from '../src/sessions.ts';
 import { applyEvent, emptyTranscript, type Block, type Transcript } from '../src/transcript.ts';
@@ -54,6 +54,50 @@ describe('background jobs', () => {
       expect(layer).toMatch(/"t0":1000,"state":"run"/);
       expect(json('dock', render(t, { tray: trayState(), jobs: false }).dock)).not.toContain('omp.hud.jobs');
       expect(fleetItems(t, new Set(['st_a', 'bash_1'])).map(item => item.ref)).toEqual(['bash_1']);
+   });
+});
+
+describe('fleet actions', () => {
+   test('Tern splits act=value, while a combined act still works', () => {
+      expect(fleetAction('tray.thread', 'st_a')).toEqual({ name: 'tray.thread', ref: 'st_a' });
+      expect(fleetAction('tray.kill', 'st_a')).toEqual({ name: 'tray.kill', ref: 'st_a' });
+      expect(fleetAction('tray.kill=st_a', undefined)).toEqual({ name: 'tray.kill', ref: 'st_a' });
+      expect(fleetAction('fleet.tape', 'on')).toEqual({ name: 'fleet.tape', ref: 'on' });
+   });
+
+   test('a subagent card uses the task name omo reports', () => {
+      const t = emptyTranscript();
+      applyEvent(t, ev({ type: 'tool_execution_start', toolCallId: 'c1', toolName: 'task', args: { run_in_background: true } }), 1);
+      applyEvent(
+         t,
+         ev({
+            type: 'tool_execution_end',
+            toolCallId: 'c1',
+            toolName: 'task',
+            result: {
+               content: [{ type: 'text', text: 'started' }],
+               details: { task_id: 'st_a', status: 'running', name: 'r20-notices', task_summary: 'Research notices', category: 'quick', resolved_model: { display: 'Claude Haiku 5.5' } },
+            },
+         }),
+         2
+      );
+      expect(fleetItems(t, new Set())[0]).toMatchObject({ name: 'r20-notices', ref: 'st_a', doing: 'Research notices' });
+      expect(JSON.stringify(new Tree('main', render(t).main))).toContain('"name":"r20-notices"');
+   });
+});
+
+describe('fleet dedupe', () => {
+   test('one card per ref: a newer run with the same task id replaces the older one', () => {
+      const t = emptyTranscript();
+      t.blocks.push(
+         { kind: 'tool', id: 'old', name: 'task', args: {}, status: 'done', output: '', at: 100, agents: [{ taskId: 'st_a', summary: 'old run', status: 'done' }] },
+         { kind: 'tool', id: 'new', name: 'task', args: {}, status: 'done', output: '', at: 200, agents: [{ taskId: 'st_a', summary: 'new run', status: 'running' }] }
+      );
+      const items = fleetItems(t, new Set());
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ ref: 'st_a', doing: 'new run', status: 'running', blockId: 'new' });
+      // The tray has one key per card, so Tern's view builder does not reject duplicate child keys.
+      expect(() => new Tree('dock', render(t, { tray: trayState() }).dock)).not.toThrow();
    });
 });
 
@@ -129,6 +173,6 @@ describe('sessions', () => {
 
    test('find the agent folder above the sessions folder', () => {
       expect(agentDirOf('/home/u/.omo/agent/sessions/--w--/2026.jsonl')).toBe('/home/u/.omo/agent');
-      expect(agentDirOf(undefined)).toMatch(/\.omo\/agent$/);
+      expect(agentDirOf(undefined)).toBe(join(homedir(), '.omo', 'agent'));
    });
 });

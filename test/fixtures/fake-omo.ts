@@ -5,6 +5,7 @@
  * `errors` or `stream`. Event shapes are copied from captures of omo 5.1.101.
  */
 import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
 
 type Json = Record<string, unknown>;
 
@@ -289,7 +290,10 @@ const respond = (id: unknown, command: string, data?: unknown): void => emit({ t
 
 createInterface({ input: process.stdin }).on('line', line => {
    const request = JSON.parse(line) as Json;
+   if (process.env.FAKE_OMO_RECORD) appendFileSync(process.env.FAKE_OMO_RECORD, `${line}\n`);
    switch (request.type) {
+      case 'set_client_info':
+         return request.id === undefined ? undefined : respond(request.id, 'set_client_info', { role: 'interactive_user' });
       case 'get_protocol_info':
          return respond(request.id, 'get_protocol_info', {
             protocolVersion: 1,

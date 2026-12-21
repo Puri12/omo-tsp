@@ -46,6 +46,17 @@ export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
    return next;
 }
 
+/**
+ * The `set_client_info` record sent once at start. Declaring `interactive_user` makes omo attribute this connection's
+ * `prompt`/`steer`/`follow_up` to `"user"`, so input hooks (omo.js's `ulw`, `team`, `hyperplan` keywords) run as in
+ * omo's TUI. Its `capabilities` replace the connection's list, so they repeat everything `childEnv` advertised.
+ */
+export function clientInfo(env: NodeJS.ProcessEnv, width: number): { type: 'set_client_info'; width: number; capabilities: string[] } {
+   const inherited = CAPABILITY_VARS.flatMap(name => (env[name] ?? '').split(',')).map(name => name.trim()).filter(Boolean);
+   const capabilities = mergeCapabilities(undefined, [...inherited, ...CLIENT_CAPABILITIES, 'interactive_user']).split(',');
+   return { type: 'set_client_info', width, capabilities };
+}
+
 /** `omo --mode rpc` as a child: JSONL commands in, responses and events out. */
 export class OmoRpc {
    readonly #child: ChildProcessWithoutNullStreams;
@@ -76,7 +87,9 @@ export class OmoRpc {
          child.once('spawn', resolve);
          child.once('error', reject);
       });
-      return new OmoRpc(child);
+      const rpc = new OmoRpc(child);
+      rpc.#write(clientInfo(process.env, process.stdout.columns ?? 120));
+      return rpc;
    }
 
    set onEvent(handler: (event: RpcEvent) => void) {

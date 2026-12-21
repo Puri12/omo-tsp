@@ -92,6 +92,9 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   dismiss는 완료된 subagent 전체. 완료된 job은 출력이 보이도록 Output·peek이 있는 개별 카드, 실패·중단도 개별 카드 유지
 - [x] #8 Work Tape `tray.retry`: 실패한 항목이면 omo에 재시도 명령이 없다는 warning notice(rpc.md에 retry·재실행,
   `kill_bash`·`bash_output` 없음 확인)
+- [x] #9 시작 시 `set_client_info { width, capabilities }`로 `interactive_user` role 선언(기존 4개 capability와 env
+  `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
+  되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
 - 미착수(2차 리뷰 잔여): `session_replaced` 처리, `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray
   elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `hour12`/`reduceMotion`/picker windowing,
   복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA

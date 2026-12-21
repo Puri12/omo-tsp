@@ -83,7 +83,7 @@ change what omo-tsp sends; a full QA on 5.1.169 is still pending.
 
 | Area | Status | Current behavior | Remaining gap |
 | --- | --- | --- | --- |
-| Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively; a reply's handoff block (`message_end.handoffs`) folds into a muted `Handoff` row naming now and next, its answer kept as text | A restored session shows handoff blocks as written (omo parses history only through its own exported helper) |
+| Prompts, replies and streaming Markdown | Supported | Live text, paragraphs, lists, tables, links and code render natively; a reply's handoff block (`message_end.handoffs`) folds into a muted `Handoff` row naming now and next, its answer kept as text; the connection declares the `interactive_user` role (`set_client_info`, omo 5.1.149+), so typed `prompt`/`steer`/`follow_up` count as user input and omo.js keywords (`ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research`) expand as in omo's TUI | A restored session shows handoff blocks as written (omo parses history only through its own exported helper) |
 | Thinking blocks | Supported | Live `Thinking…` section, then collapsible `Thought for Ns` | Restored thoughts have no original duration |
 | Tool cards | Supported | Status, timer, target, output and tool-specific cards | Unknown tools use a generic card |
 | Tool history after `--continue` | Partial | Tool name, arguments, output, details and timing are restored when persisted | Missing fields depend on the session format |
@@ -140,6 +140,7 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: structured `question` dialogs, background jobs, subagent/job tray, Work Tape and `/agents`
 - Complete: Tern restart resume (OSC 7577) follows the current session through `/new`, `/resume` and `--resume`
 - Complete: second review (issues #2–#8): per-model thinking levels, job widgets in the tray, switch rollback, live stats, handoffs, skills, fast mode, the done card and `tray.retry`
+- Complete: issue #9: `interactive_user` via `set_client_info`, so `ulw` and the other keyword expansions fire
 
 Every roadmap item is done; see [ROADMAP.md](ROADMAP.md) for what each one covers.
 

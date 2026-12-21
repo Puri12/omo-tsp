@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { Tree } from '@stencil-hq/tern';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { commandsAfter, showsSomething, widgetCommand } from '../src/commands.ts';
 import { tokenRange, commandToken, pickerNode, commandPicker } from '../src/picker.ts';
 import { pickChoice, questionAnswers, questionDialog, parseQuestions, setPicked, setQuestionStep, shownAnswers } from '../src/questions.ts';
-import { childEnv, mergeCapabilities } from '../src/rpc.ts';
+import { childEnv, clientInfo, mergeCapabilities, OmoRpc } from '../src/rpc.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { applyEvent, applyTaskLog, applyUiRequest, emptyTranscript, loadMessages, shellBlock, type AgentRun, type Block, type Transcript } from '../src/transcript.ts';
 import { COMPOSER_ID, settleKey, view, type ViewState } from '../src/view.ts';
@@ -25,6 +28,38 @@ describe('client capabilities', () => {
       const env = childEnv({ OMO_RPC_CLIENT_CAPABILITIES: 'inline_html' });
       expect(env.OMO_RPC_CLIENT_CAPABILITIES).toBe('inline_html,grant_select,question,extension_events,background_set');
       expect(env.SENPI_RPC_CLIENT_CAPABILITIES).toBe('grant_select,question,extension_events,background_set');
+   });
+
+   test('set_client_info declares interactive_user and keeps every advertised capability', () => {
+      const info = clientInfo({ OMO_RPC_CLIENT_CAPABILITIES: 'inline_html, question', SENPI_RPC_CLIENT_CAPABILITIES: 'kitty_graphics' }, 97);
+      expect(info).toEqual({
+         type: 'set_client_info',
+         width: 97,
+         capabilities: ['kitty_graphics', 'inline_html', 'question', 'grant_select', 'extension_events', 'background_set', 'interactive_user'],
+      });
+   });
+
+   test('OmoRpc.start sends set_client_info before any other command', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'omo-tsp-'));
+      const record = join(dir, 'record.jsonl');
+      const saved = { record: process.env.FAKE_OMO_RECORD, caps: process.env.OMO_RPC_CLIENT_CAPABILITIES };
+      process.env.FAKE_OMO_RECORD = record;
+      process.env.OMO_RPC_CLIENT_CAPABILITIES = 'inline_html';
+      try {
+         const rpc = await OmoRpc.start('test/fixtures/fake-omo.ts', [], process.cwd());
+         await rpc.getState();
+         rpc.dispose();
+         const [first, second] = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+         expect(first.type).toBe('set_client_info');
+         expect(typeof first.width).toBe('number');
+         expect(first.capabilities).toEqual(['inline_html', 'grant_select', 'question', 'extension_events', 'background_set', 'interactive_user']);
+         expect(second.type).toBe('get_state');
+      } finally {
+         for (const [name, value] of [['FAKE_OMO_RECORD', saved.record], ['OMO_RPC_CLIENT_CAPABILITIES', saved.caps]] as const)
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+         rmSync(dir, { recursive: true, force: true });
+      }
    });
 });
 

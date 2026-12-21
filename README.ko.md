@@ -80,7 +80,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 
 | 영역 | 상태 | 현재 동작 | 남은 차이 |
 | --- | --- | --- | --- |
-| Prompt·답변·스트리밍 Markdown | 지원 | 텍스트, 목록, 표, 링크와 code가 실시간 렌더링됨. 답변의 handoff block(`message_end.handoffs`)은 now·next를 보여 주는 접힌 `Handoff` 행으로 바꾸고 answer는 본문으로 유지 | 복원된 세션의 handoff block은 원문 그대로(omo는 자체 helper로만 history를 파싱) |
+| Prompt·답변·스트리밍 Markdown | 지원 | 텍스트, 목록, 표, 링크와 code가 실시간 렌더링됨. 답변의 handoff block(`message_end.handoffs`)은 now·next를 보여 주는 접힌 `Handoff` 행으로 바꾸고 answer는 본문으로 유지. 연결을 `set_client_info`로 `interactive_user` role로 선언(omo 5.1.149+)해 사람이 입력한 `prompt`/`steer`/`follow_up`이 user 입력이 되고, omo.js input 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research` 키워드 확장이 omo TUI처럼 발동 | 복원된 세션의 handoff block은 원문 그대로(omo는 자체 helper로만 history를 파싱) |
 | Thinking block | 지원 | 실행 중 `Thinking…`, 완료 후 `Thought for Ns` 표시 | 복원된 과거 thinking은 원래 duration이 없음 |
 | Tool card | 지원 | 상태, timer, target, output과 전용 card 표시 | 알 수 없는 도구는 일반 card로 표시 |
 | `--continue` 후 tool history | 부분 지원 | tool 이름, 인자, output, details와 timing 복원 | 저장 형식에 없는 필드는 복원할 수 없음 |
@@ -137,6 +137,7 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: 구조화 `question` dialog, 백그라운드 job, subagent/job tray, Work Tape, `/agents`
 - 완료: Tern 재시작 resume(OSC 7577)이 `/new`, `/resume`, `--resume`의 현재 세션을 따라감
 - 완료: 2차 리뷰(이슈 #2~#8): 모델별 thinking level, tray의 job widget, 전환 롤백, 턴 중 통계, handoff, skill, fast mode, done 카드, `tray.retry`
+- 완료: 이슈 #9: `set_client_info`로 `interactive_user` 선언, `ulw` 등 키워드 확장 발동
 
 로드맵 항목을 모두 마쳤습니다. 항목별 내용은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 

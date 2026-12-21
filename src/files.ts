@@ -29,12 +29,21 @@ function walk(root: string, dir = '', out: string[] = []): string[] {
    return out;
 }
 
-/** The project's files for `@` mentions: git's tracked and unignored files, else a walk that skips `.git` and `node_modules`. */
-export async function projectFiles(cwd: string): Promise<string[]> {
-   const git = Bun.spawn(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], { cwd, stdout: 'pipe', stderr: 'ignore' });
+async function gitList(cwd: string, args: readonly string[]): Promise<string[] | undefined> {
+   const git = Bun.spawn(['git', 'ls-files', ...args], { cwd, stdout: 'pipe', stderr: 'ignore' });
    const [listed, code] = await Promise.all([new Response(git.stdout).text(), git.exited]);
-   const files = code === 0 ? [...new Set(listed.split('\n').filter(Boolean))].slice(0, MAX_FILES) : walk(cwd);
-   return withFolders(files);
+   return code === 0 ? listed.split('\n').filter(Boolean) : undefined;
+}
+
+/**
+ * The project's files for `@` mentions: git's tracked and unignored files still on disk (`--cached` keeps listing a
+ * tracked file deleted from the work tree), else a walk that skips `.git` and `node_modules`.
+ */
+export async function projectFiles(cwd: string): Promise<string[]> {
+   const [listed, deleted] = await Promise.all([gitList(cwd, ['--cached', '--others', '--exclude-standard']), gitList(cwd, ['--deleted'])]);
+   if (!listed) return withFolders(walk(cwd));
+   const gone = new Set(deleted);
+   return withFolders([...new Set(listed)].filter(file => !gone.has(file)).slice(0, MAX_FILES));
 }
 
 /** The entries of the folder a typed path points into whose names continue it; folders end in `/`. */

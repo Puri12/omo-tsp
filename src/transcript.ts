@@ -393,6 +393,80 @@ function foldHandoffs(reply: Extract<Block, { kind: 'reply' }>, handoffs: unknow
    }
 }
 
+const HANDOFF_LABEL = /(?:\*{1,2})?\b(Ask|wanted|For you|You need|Now|Next)(?:\*{1,2})?\s*[:\uFF1A](?:\*{1,2})?/gu;
+const FENCE_LINE = /^\s*(?:```|~~~)/u;
+
+interface HandoffBlock {
+   block: string;
+   answer?: string;
+   now?: string;
+   next?: string;
+}
+
+/** One trimmed paragraph as a handoff block, following omo's own parser (claude and gpt shapes); else undefined. */
+function parseHandoff(paragraph: string): HandoffBlock | undefined {
+   const labels = [...paragraph.matchAll(HANDOFF_LABEL)].map(match => ({ name: match[1] ?? '', start: match.index, end: match.index + match[0].length }));
+   if (labels.length === 0) return undefined;
+   const slots = new Map<string, string>();
+   labels.forEach((label, at) => {
+      const value = paragraph
+         .slice(label.end, labels[at + 1]?.start ?? paragraph.length)
+         .trim()
+         .replace(/\s+-$/u, '');
+      if (value) slots.set(label.name, value);
+   });
+   const lead = paragraph.slice(0, labels[0]?.start).trim();
+   const order = labels.map(label => label.name).join(',');
+   let answer: string | undefined;
+   if ((order === 'Ask,wanted,For you,Now,Next' || order === 'Ask,For you,Now,Next') && lead === '') answer = slots.get('For you');
+   else if (order === 'You need,Now,Next' && lead !== '') answer = slots.has('You need') ? `${lead} ${slots.get('You need')}` : lead;
+   else return undefined;
+   const now = slots.get('Now');
+   const next = slots.get('Next');
+   return { block: paragraph, ...(answer ? { answer } : {}), ...(now ? { now } : {}), ...(next ? { next } : {}) };
+}
+
+/** A restored reply text split into its plain paragraphs and handoff blocks; paragraphs in or holding a code fence stay text. */
+function splitHandoffBlocks(text: string): (string | HandoffBlock)[] {
+   const out: (string | HandoffBlock)[] = [];
+   let plain: string[] = [];
+   let fenced = false;
+   for (const paragraph of text.split(/\n[ \t]*\n/u)) {
+      const fences = paragraph.split('\n').filter(line => FENCE_LINE.test(line)).length;
+      const handoff = fenced || fences > 0 ? undefined : parseHandoff(paragraph.trim());
+      if (fences % 2 === 1) fenced = !fenced;
+      if (!handoff) {
+         plain.push(paragraph);
+         continue;
+      }
+      if (plain.length) out.push(plain.join('\n\n'));
+      plain = [];
+      out.push(handoff);
+   }
+   if (plain.length) out.push(plain.join('\n\n'));
+   return out;
+}
+
+/** A restored text part as reply parts, each handoff block folded as `foldHandoffs` folds a live one. */
+function restoredText(text: string): ReplyPart[] {
+   const pieces = splitHandoffBlocks(text);
+   if (pieces.every(piece => typeof piece === 'string')) return [{ type: 'text', text, live: false }];
+   const parts: ReplyPart[] = [];
+   let pending = '';
+   for (const piece of pieces) {
+      if (typeof piece === 'string') {
+         pending = [pending, piece.trim()].filter(Boolean).join('\n\n');
+         continue;
+      }
+      const lead = [pending, piece.answer ?? ''].filter(Boolean).join('\n\n');
+      if (lead) parts.push({ type: 'text', text: lead, live: false });
+      pending = '';
+      parts.push({ type: 'handoff', block: piece.block, live: false, ...(piece.now ? { now: piece.now } : {}), ...(piece.next ? { next: piece.next } : {}) });
+   }
+   if (pending) parts.push({ type: 'text', text: pending, live: false });
+   return parts;
+}
+
 /** `skill_invocation`: the skills a prompt expanded, in order, as one muted line. */
 function showSkills(t: Transcript, skills: unknown): void {
    const names = (Array.isArray(skills) ? skills.map(record) : []).flatMap(skill => {
@@ -959,9 +1033,14 @@ export function loadMessages(t: Transcript, data: unknown): void {
          const reply: Extract<Block, { kind: 'reply' }> = { kind: 'reply', id: freshId('r'), parts: [], interrupted: false };
          t.blocks.push(reply);
          for (const part of Array.isArray(message.content) ? message.content.map(record) : []) {
-            if (part.type === 'thinking' && str(part.thinking)) reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0 });
-            else if (part.type === 'text' && str(part.text)) reply.parts.push({ type: 'text', text: str(part.text) ?? '', live: false });
-            else if (part.type === 'toolCall' && str(part.id)) {
+            if (part.type === 'thinking' && str(part.thinking)) {
+               const started = num(part.startedAt);
+               const ended = num(part.endedAt);
+               reply.parts.push({ type: 'thought', text: str(part.thinking) ?? '', live: false, at: 0, ...(started !== undefined && ended !== undefined ? { took: Math.max(0, ended - started) } : {}) });
+            } else if (part.type === 'text' && str(part.text)) {
+               const text = str(part.text) ?? '';
+               reply.parts.push(...(part.audience === 'model' ? [{ type: 'text' as const, text, live: false }] : restoredText(text)));
+            } else if (part.type === 'toolCall' && str(part.id)) {
                const tool: Extract<Block, { kind: 'tool' }> = {
                   kind: 'tool',
                   id: str(part.id) ?? '',

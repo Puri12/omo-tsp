@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Key } from '@stencil-hq/tern';
-import { choicePicker, commandPicker, commandToken, completeCommand, listPicker, modelPicker, pathPicker, pickerEvent, pickerKey, sessionPicker, shown } from '../src/picker.ts';
+import { Tree } from '@stencil-hq/tern';
+import { choicePicker, commandPicker, commandToken, completeCommand, listPicker, modelPicker, pathPicker, pickerEvent, pickerKey, pickerNode, sessionPicker, shown, type ModelPicker } from '../src/picker.ts';
 
 const lead = (query: string) => ({ kind: 'command' as const, query, start: 0, end: query.length + 1, inline: false });
 
@@ -124,6 +125,11 @@ describe('session picker', () => {
       expect(shown(commandPicker(commands, lead('sess'))).map(item => item.label)).toEqual(['/sessions', '/session', '/resume', '/new', '/rename', '/fork', '/tree', '/clone', '/export']);
    });
 
+   test('offers /exit and /quit, which complete into the composer to quit', () => {
+      expect(shown(commandPicker(commands, lead('qu'))).map(item => item.label)[0]).toBe('/quit');
+      expect(pickerKey(commandPicker(commands, lead('exi')), key('tab'))).toEqual({ type: 'command', name: 'exit' });
+   });
+
    test('/resume is an alias of /sessions and ranks above a description mention', () => {
       const picker = commandPicker({ commands: [{ name: 'goal', description: 'Set or resume a goal', source: 'extension' }] }, lead('resume'));
       expect(shown(picker).map(item => item.id)).toEqual(['resume', 'goal']);
@@ -161,10 +167,54 @@ describe('model picker', () => {
       expect(picker.selected).toBe('rm/cc/claude-opus-5-5');
       for (const ch of 'haiku') pickerKey(picker, key(ch, { text: ch }));
       expect(shown(picker).map(item => item.id)).toEqual(['rm/cc/claude-haiku-5-5']);
-      expect(pickerKey(picker, key('right', { alt: true }))).toEqual({ type: 'thinking', level: 'high' });
+      // A level picked on another model waits to go with it.
+      expect(pickerKey(picker, key('right', { alt: true }))).toEqual({ type: 'none' });
       expect(pickerKey(picker, key('enter'))).toEqual({
          type: 'model',
          model: { provider: 'rm', id: 'cc/claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+         level: 'high',
+      });
+   });
+
+   describe('per-model thinking levels', () => {
+      const leveled = {
+         models: [
+            { id: 'opus', provider: 'rm', name: 'Opus', supportedThinkingLevels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] },
+            { id: 'mini', provider: 'rm', name: 'Mini', supportedThinkingLevels: ['off', 'low', 'medium'] },
+            { id: 'plain', provider: 'rm', name: 'Plain', supportedThinkingLevels: ['off'] },
+            { id: 'old', provider: 'rm', name: 'Old' },
+         ],
+      };
+      const levelSteps = (picker: ModelPicker): unknown => {
+         const props = new Tree('layer', pickerNode(picker, 'composer')).props as { level?: { steps: { id: string }[]; value: string } };
+         return props.level && { steps: props.level.steps.map(step => step.id), value: props.level.value };
+      };
+
+      test('the slider follows the highlighted model and clamps an unsupported level', () => {
+         const picker = modelPicker(leveled, { provider: 'rm', id: 'opus' }, ['off', 'low', 'high'], 'xhigh');
+         expect(levelSteps(picker)).toEqual({ steps: ['off', 'low', 'medium', 'high', 'xhigh', 'max'], value: 'xhigh' });
+         pickerKey(picker, key('down'));
+         expect(levelSteps(picker)).toEqual({ steps: ['off', 'low', 'medium'], value: 'medium' });
+         pickerEvent(picker, { ev: 'select', item: 'rm/plain' });
+         expect(levelSteps(picker)).toEqual({ steps: ['off'], value: 'off' });
+         // A model row without supportedThinkingLevels uses the current model's levels.
+         pickerEvent(picker, { ev: 'select', item: 'rm/old' });
+         expect(picker.levels).toEqual(['off', 'low', 'high']);
+         // Back on the current model, its own level shows again.
+         pickerEvent(picker, { ev: 'select', item: 'rm/opus' });
+         expect(picker.thinking).toBe('xhigh');
+      });
+
+      test('applies only a picked level the chosen model supports', () => {
+         const picker = modelPicker(leveled, { provider: 'rm', id: 'opus' }, [], 'high');
+         expect(pickerKey(picker, key('right', { alt: true }))).toEqual({ type: 'thinking', level: 'xhigh' });
+         pickerEvent(picker, { ev: 'select', item: 'rm/mini' });
+         expect(picker.thinking).toBe('medium');
+         expect(pickerEvent(picker, { ev: 'action', act: 'level', value: 'max' })).toEqual({ type: 'none' });
+         expect(pickerEvent(picker, { ev: 'action', act: 'choose' })).toEqual({ type: 'model', model: { provider: 'rm', id: 'mini', name: 'Mini' }, level: 'medium' });
+         const untouched = modelPicker(leveled, { provider: 'rm', id: 'opus' }, [], 'high');
+         pickerEvent(untouched, { ev: 'select', item: 'rm/mini' });
+         expect(pickerEvent(untouched, { ev: 'action', act: 'choose' })).toEqual({ type: 'model', model: { provider: 'rm', id: 'mini', name: 'Mini' } });
       });
    });
 });

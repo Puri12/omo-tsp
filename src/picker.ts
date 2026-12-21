@@ -17,8 +17,17 @@ export interface ModelPicker {
    cursor: number;
    selected?: string;
    current?: string;
+   /** The thinking levels of the selected model: its own `supportedThinkingLevels`, else `fallback`. */
    levels: string[];
+   /** Each model's `supportedThinkingLevels`, by row id, for the models that report them. */
+   levelsOf: Record<string, string[]>;
+   /** The current model's levels (`get_available_thinking_levels`), for a model row that reports none. */
+   fallback: string[];
    thinking?: string;
+   /** The current model's thinking level when the picker opened. */
+   currentThinking?: string;
+   /** The person moved the thinking slider, so the level goes with the model they pick. */
+   levelPicked: boolean;
 }
 
 export interface CommandPicker {
@@ -95,6 +104,8 @@ export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'trust', label: '/trust', detail: 'Save the project trust decision' },
    { id: 'hotkeys', label: '/hotkeys', detail: 'Show the keyboard shortcuts' },
    { id: 'agents', label: '/agents', detail: 'Subagents and background jobs: the tray, else a list' },
+   { id: 'exit', label: '/exit', detail: 'Quit omo-tsp' },
+   { id: 'quit', label: '/quit', detail: 'Quit omo-tsp (alias of /exit)' },
 ];
 
 /** omo's TUI commands with no rpc equivalent: omo-tsp says where to run them instead of failing the prompt. */
@@ -117,7 +128,7 @@ export function choicePicker(command: string, title: string, items: readonly Pic
 export type PickerOutcome =
    | { type: 'none' }
    | { type: 'close' }
-   | { type: 'model'; model: ModelRef }
+   | { type: 'model'; model: ModelRef; level?: string }
    | { type: 'thinking'; level: string }
    | { type: 'command'; name: string }
    | { type: 'run'; text: string; asTyped?: boolean }
@@ -157,17 +168,53 @@ export function shown(picker: Picker): PickItem[] {
 function reselect(picker: Picker): void {
    const rows = shown(picker);
    if (!rows.some(row => row.id === picker.selected)) picker.selected = rows[0]?.id;
+   if (picker.kind === 'model') syncLevels(picker);
 }
 
 export function modelPicker(models: unknown, current: ModelRef | undefined, levels: string[], thinking: string | undefined): ModelPicker {
    const list = Array.isArray((models as { models?: unknown } | null)?.models) ? ((models as { models: unknown[] }).models) : [];
+   const levelsOf: Record<string, string[]> = {};
    const items = list.flatMap(raw => {
-      const model = raw as { id?: unknown; provider?: unknown; name?: unknown };
+      const model = raw as { id?: unknown; provider?: unknown; name?: unknown; supportedThinkingLevels?: unknown };
       if (typeof model.id !== 'string' || typeof model.provider !== 'string') return [];
-      return [{ id: `${model.provider}/${model.id}`, label: typeof model.name === 'string' ? model.name : model.id, detail: model.id, provider: model.provider }];
+      const id = `${model.provider}/${model.id}`;
+      if (Array.isArray(model.supportedThinkingLevels)) levelsOf[id] = model.supportedThinkingLevels.filter((level): level is string => typeof level === 'string');
+      return [{ id, label: typeof model.name === 'string' ? model.name : model.id, detail: model.id, provider: model.provider }];
    });
    const currentKey = current ? modelKey(current) : undefined;
-   return { kind: 'model', items, query: '', cursor: 0, selected: currentKey ?? items[0]?.id, current: currentKey, levels, thinking };
+   const picker: ModelPicker = {
+      kind: 'model',
+      items,
+      query: '',
+      cursor: 0,
+      selected: currentKey ?? items[0]?.id,
+      current: currentKey,
+      levels,
+      levelsOf,
+      fallback: levels,
+      thinking,
+      currentThinking: thinking,
+      levelPicked: false,
+   };
+   syncLevels(picker);
+   return picker;
+}
+
+/** omo's thinking levels from least to most, to clamp a level a model does not support to the nearest one below. */
+const LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * Shows the selected model's thinking levels. The current model keeps its own level until the slider moves; a level
+ * the selected model does not support falls to the highest one it has below it, else its first.
+ */
+export function syncLevels(picker: ModelPicker): void {
+   const selected = picker.selected ?? '';
+   picker.levels = picker.levelsOf[selected] ?? picker.fallback;
+   if (selected === picker.current && !picker.levelPicked && picker.currentThinking !== undefined) picker.thinking = picker.currentThinking;
+   if (!picker.levels.length || picker.thinking === undefined || picker.levels.includes(picker.thinking)) return;
+   const wanted = LEVEL_ORDER.indexOf(picker.thinking);
+   const below = picker.levels.filter(level => LEVEL_ORDER.indexOf(level) >= 0 && LEVEL_ORDER.indexOf(level) <= wanted);
+   picker.thinking = below.at(-1) ?? picker.levels[0];
 }
 
 /**
@@ -256,14 +303,22 @@ function move(picker: Picker, by: number): void {
    const rows = shown(picker);
    const at = rows.findIndex(row => row.id === picker.selected);
    picker.selected = rows[Math.max(0, Math.min(rows.length - 1, at + by))]?.id;
+   if (picker.kind === 'model') syncLevels(picker);
+}
+
+/** A level picked on the current model applies at once; on another model it waits to go with that model. */
+function pickLevel(picker: ModelPicker, level: string): PickerOutcome {
+   if (!picker.levels.includes(level)) return { type: 'none' };
+   picker.thinking = level;
+   picker.levelPicked = true;
+   return picker.selected === picker.current ? { type: 'thinking', level } : { type: 'none' };
 }
 
 function shiftThinking(picker: ModelPicker, by: number): PickerOutcome {
    const at = picker.levels.indexOf(picker.thinking ?? '');
    const level = picker.levels[Math.max(0, Math.min(picker.levels.length - 1, (at < 0 ? 0 : at) + by))];
    if (!level || level === picker.thinking) return { type: 'none' };
-   picker.thinking = level;
-   return { type: 'thinking', level };
+   return pickLevel(picker, level);
 }
 
 function chosenChoice(picker: ChoicePicker): PickerOutcome {
@@ -275,7 +330,10 @@ function chosenChoice(picker: ChoicePicker): PickerOutcome {
 function chosenModel(picker: ModelPicker): PickerOutcome {
    const item = picker.items.find(row => row.id === picker.selected);
    if (!item?.provider || !item.detail) return { type: 'none' };
-   return { type: 'model', model: { provider: item.provider, id: item.detail, name: item.label } };
+   const model = { provider: item.provider, id: item.detail, name: item.label };
+   // omo restores a model's own level on a switch, so only a level the person picked, and the model supports, goes along.
+   const level = picker.levelPicked && picker.thinking && picker.levels.includes(picker.thinking) ? picker.thinking : undefined;
+   return level ? { type: 'model', model, level } : { type: 'model', model };
 }
 
 function chosen(picker: Exclude<Picker, CommandPicker>): PickerOutcome {
@@ -322,16 +380,15 @@ export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled'
 export function pickerEvent(picker: Picker, event: { ev: string; act?: string; item?: string; value?: unknown }): PickerOutcome {
    if (event.ev === 'select' && event.item) {
       picker.selected = event.item;
+      if (picker.kind === 'model') syncLevels(picker);
       return { type: 'none' };
    }
    if (event.ev === 'activate' && event.item) {
       picker.selected = event.item;
+      if (picker.kind === 'model') syncLevels(picker);
       return picker.kind === 'command' ? { type: 'command', name: event.item } : chosen(picker);
    }
-   if (event.ev === 'action' && picker.kind === 'model' && event.act === 'level' && typeof event.value === 'string') {
-      picker.thinking = event.value;
-      return { type: 'thinking', level: event.value };
-   }
+   if (event.ev === 'action' && picker.kind === 'model' && event.act === 'level' && typeof event.value === 'string') return pickLevel(picker, event.value);
    if (event.ev === 'action' && event.act === CHOOSE_ACTION && picker.kind !== 'command') return chosen(picker);
    if (event.ev === 'action' && (event.act === 'close' || event.act === 'cancel')) return { type: 'close' };
    return { type: 'none' };

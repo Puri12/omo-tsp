@@ -95,7 +95,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - [x] #9 시작 시 `set_client_info { width, capabilities }`로 `interactive_user` role 선언(기존 4개 capability와 env
   `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
-- 미착수(2차 리뷰 잔여): `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray
+- 미착수(2차 리뷰 잔여): tray
   elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern `hour12`/`reduceMotion`/picker windowing,
   복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA
 
@@ -105,6 +105,8 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   resume 기록을 다시 읽고 notice를 남김. omo-tsp 자신의 교체 요청 중이거나 이미 그 세션이면 무시. fake omo `replaced` 시나리오
 - [x] #14 구조화 `question`의 자유 텍스트 comment: 마지막 질문 뒤 comment 단계(답 요약 + editor). Enter는
   `answers`+`comment`(공백뿐이면 생략), Esc·Ctrl+C는 comment 없이 이미 준 답을 전송
+- [x] #15 background subagent task log 증분 읽기: task별 byte offset 커서로 늘어난 부분의 완성된 줄만 파싱해
+  누적(쓰다 만 줄은 다음 tick에 통째로 다시 읽음), 파일이 줄면 처음부터, 끝난 task의 커서 정리. 값이 바뀔 때만 다시 그림
 
 ## 남은 업무
 

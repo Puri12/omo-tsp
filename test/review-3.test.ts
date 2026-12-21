@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { Tree, type Node } from '@stencil-hq/tern';
 import { openComment, parseQuestions, pickChoice, questionDialog, questionResponse, setQuestionStep } from '../src/questions.ts';
-import { shouldFollowReplacement } from '../src/sessions.ts';
-import { applyUiRequest, emptyTranscript, type Transcript } from '../src/transcript.ts';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { followTaskLog, forgetTaskLog, shouldFollowReplacement, taskLogCursor } from '../src/sessions.ts';
+import { applyTaskLog, applyTaskLogCount, applyUiRequest, emptyTranscript, type AgentRun, type Transcript } from '../src/transcript.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { DIALOG_EDITOR_ID, view, type ViewState } from '../src/view.ts';
 
@@ -76,5 +79,73 @@ describe('question comment (#14)', () => {
       expect(dock).toContain('"text":"note"');
       expect(dock).toContain('PostgreSQL');
       expect(dock).toContain('Enter to send · Esc to skip the comment');
+   });
+});
+
+describe('incremental task log (#15)', () => {
+   const call = (tool: string): string => `${JSON.stringify({ type: 'tool_execution', payload: { tool } })}\n`;
+   const run = (): AgentRun => ({ taskId: 'st_1', status: 'running' }) as AgentRun;
+   const setup = async () => {
+      const agentDir = await mkdtemp(join(tmpdir(), 'omo-tsp-log-'));
+      const logs = join(agentDir, 'projects', 'p', 'senpi-task', 'logs');
+      await mkdir(logs, { recursive: true });
+      const taskId = `st_${Math.random().toString(36).slice(2)}`;
+      return { agentDir, taskId, log: join(logs, `${taskId}.jsonl`), sessionFile: join(agentDir, 'sessions', 'p', 's.jsonl') };
+   };
+
+   test('reads only what was appended, joining a line cut mid-write, and starts over when the log shrinks', async () => {
+      const { agentDir, taskId, log, sessionFile } = await setup();
+      try {
+         const cursor = taskLogCursor();
+         expect(await followTaskLog(sessionFile, taskId, cursor)).toBe(false);
+         await writeFile(log, call('read') + call('grep'));
+         expect(await followTaskLog(sessionFile, taskId, cursor)).toBe(true);
+         expect(cursor).toMatchObject({ tools: 2, lastTool: 'grep' });
+         // Nothing new: the same lines are not counted twice.
+         await followTaskLog(sessionFile, taskId, cursor);
+         expect(cursor.tools).toBe(2);
+         const next = call('bash');
+         await appendFile(log, next.slice(0, 10));
+         await followTaskLog(sessionFile, taskId, cursor);
+         expect(cursor).toMatchObject({ tools: 2, lastTool: 'grep' });
+         await appendFile(log, next.slice(10));
+         await followTaskLog(sessionFile, taskId, cursor);
+         expect(cursor).toMatchObject({ tools: 3, lastTool: 'bash' });
+         await writeFile(log, call('edit'));
+         await followTaskLog(sessionFile, taskId, cursor);
+         expect(cursor).toMatchObject({ tools: 1, lastTool: 'edit' });
+         forgetTaskLog(taskId);
+      } finally {
+         await rm(agentDir, { recursive: true, force: true });
+      }
+   });
+
+   test('a log read in pieces shows the same as the whole log', async () => {
+      const { agentDir, taskId, log, sessionFile } = await setup();
+      try {
+         const whole = call('read') + 'not json\n' + call('grep') + call('bash');
+         const full = run();
+         applyTaskLog(full, whole);
+         const cursor = taskLogCursor();
+         const pieces = run();
+         await writeFile(log, whole.slice(0, 30));
+         await followTaskLog(sessionFile, taskId, cursor);
+         applyTaskLogCount(pieces, cursor);
+         await appendFile(log, whole.slice(30));
+         await followTaskLog(sessionFile, taskId, cursor);
+         expect(applyTaskLogCount(pieces, cursor)).toBe(true);
+         expect(applyTaskLogCount(pieces, cursor)).toBe(false);
+         expect(pieces).toEqual(full);
+         expect(full).toMatchObject({ tools: 3, lastTool: 'bash', activity: 'bash · 3 tool calls' });
+         forgetTaskLog(taskId);
+      } finally {
+         await rm(agentDir, { recursive: true, force: true });
+      }
+   });
+
+   test('a finished subagent keeps its row as it was', () => {
+      const done = { ...run(), status: 'done' } as AgentRun;
+      expect(applyTaskLogCount(done, { tools: 4, lastTool: 'bash' })).toBe(false);
+      expect(done.activity).toBeUndefined();
    });
 });

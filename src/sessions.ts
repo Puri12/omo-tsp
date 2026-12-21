@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { contentText } from './transcript.ts';
+import { contentText, countTaskLogLines, type TaskLogCount } from './transcript.ts';
 
 export interface SessionSummary {
    path: string;
@@ -87,6 +87,12 @@ const taskLogPaths = new Map<string, string>();
  * `projects/<project>/senpi-task/logs/<task id>.jsonl`; undefined until the child has written one.
  */
 export async function readTaskLog(sessionFile: string | undefined, taskId: string): Promise<string | undefined> {
+   const path = await taskLogPath(sessionFile, taskId);
+   const file = path && Bun.file(path);
+   return file && (await file.exists()) ? file.text() : undefined;
+}
+
+async function taskLogPath(sessionFile: string | undefined, taskId: string): Promise<string | undefined> {
    let path = taskLogPaths.get(taskId);
    if (!path) {
       const agentDir = agentDirOf(sessionFile);
@@ -94,6 +100,40 @@ export async function readTaskLog(sessionFile: string | undefined, taskId: strin
       if (!path) return undefined;
       taskLogPaths.set(taskId, path);
    }
-   const file = Bun.file(path);
-   return (await file.exists()) ? file.text() : undefined;
+   return path;
+}
+
+/** How far a task log has been read, and the tool calls counted up to there. */
+export interface TaskLogCursor extends TaskLogCount {
+   /** Bytes read so far; always just past a newline, so a line still being written is read again whole. */
+   offset: number;
+}
+
+export const taskLogCursor = (): TaskLogCursor => ({ offset: 0, tools: 0 });
+
+/**
+ * Reads only what a task log gained since `cursor` and adds its finished lines to the count, which a log written
+ * for the whole run would otherwise make a full read and parse every tick. A log that shrank (cut or rotated) is
+ * counted again from its start. False when there is no log yet.
+ */
+export async function followTaskLog(sessionFile: string | undefined, taskId: string, cursor: TaskLogCursor): Promise<boolean> {
+   const path = await taskLogPath(sessionFile, taskId);
+   const file = path && Bun.file(path);
+   if (!file || !(await file.exists())) return false;
+   if (file.size < cursor.offset) {
+      cursor.offset = 0;
+      cursor.tools = 0;
+      delete cursor.lastTool;
+   }
+   const bytes = new Uint8Array(await file.slice(cursor.offset).arrayBuffer());
+   const end = bytes.lastIndexOf(0x0a) + 1;
+   if (!end) return true;
+   countTaskLogLines(new TextDecoder().decode(bytes.subarray(0, end)).split('\n'), cursor);
+   cursor.offset += end;
+   return true;
+}
+
+/** Drops what is kept for a task whose log is no longer followed. */
+export function forgetTaskLog(taskId: string): void {
+   taskLogPaths.delete(taskId);
 }

@@ -87,7 +87,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | `read` output | 지원 | Read card 내부에 파일 내용 표시 | 알려진 문제 없음 |
 | Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
-| Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·실시간 진행(background는 task log에서)·도구·토큰·시간·결과 표시, `task_send`·`task_output`·`task_cancel` 카드는 대상 subagent를 표시하고 그 row 상태를 갱신 | 알려진 문제 없음 |
+| Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·실시간 진행(background는 task log에서, 늘어난 부분만 읽음)·도구·토큰·시간·결과 표시, `task_send`·`task_output`·`task_cancel` 카드는 대상 subagent를 표시하고 그 row 상태를 갱신 | 알려진 문제 없음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor와 구조화 `question`을 composer에서 표시(`grant_select`, `question` capability 광고). 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음). 시간 초과·취소된 질문은 notice를 남김. 마지막 질문 뒤에 답과 함께 보낼 자유 텍스트 comment를 받음(Enter는 comment와 함께, Esc는 comment 없이 답만 전송) | 알려진 문제 없음 |
 | 백그라운드 작업 | 지원 | `background_set`과 `job_widget_state`를 `omp.hud.jobs` 줄과 tray 카드로 접음. job 카드의 Output 버튼으로 여는 peek에 widget(stage, meter, spark/bars, stat, grid, text)과 출력(`omp.tray.out`) 표시. eval 셀은 `eval_cells.stop`으로 중단 | 셸 작업 하나만 멈추는 omo RPC 명령은 없음 |
 | Subagent tray와 Work Tape | 지원 | 실행 중·실패·중단된 subagent·job의 `omp.tray` 카드(peek·open·stop·dismiss), 완료된 subagent는 `done` 카드 하나로 묶고 peek에서 각각 열기(완료된 job은 Output이 있는 개별 카드 유지). `/agents`, 레인과 span이 있는 Work Tape overlay | `tray.retry`에 대응하는 omo 명령 없음(실패 레인의 Retry는 그 사실을 알림) |

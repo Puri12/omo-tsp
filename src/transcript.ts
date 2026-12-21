@@ -514,10 +514,18 @@ function applyTaskOp(t: Transcript, tool: ToolBlock, isError: boolean, details: 
  * as the child works but never sends over rpc: tool calls so far and the latest one.
  */
 export function applyTaskLog(run: AgentRun, log: string): void {
-   if (run.status !== 'running') return;
-   let tools = 0;
-   let last: string | undefined;
-   for (const line of log.split('\n')) {
+   applyTaskLogCount(run, countTaskLogLines(log.split('\n'), { tools: 0 }));
+}
+
+/** Tool calls a task log holds so far and the latest one's name. */
+export interface TaskLogCount {
+   tools: number;
+   lastTool?: string;
+}
+
+/** Adds the tool calls of task log lines to `count`, so a log read in pieces counts as the whole would. */
+export function countTaskLogLines(lines: Iterable<string>, count: TaskLogCount): TaskLogCount {
+   for (const line of lines) {
       if (!line.trim()) continue;
       let entry: Record<string, unknown>;
       try {
@@ -526,13 +534,21 @@ export function applyTaskLog(run: AgentRun, log: string): void {
          continue;
       }
       if (entry.type !== 'tool_execution') continue;
-      tools++;
-      last = str(record(entry.payload).tool) ?? last;
+      count.tools++;
+      count.lastTool = str(record(entry.payload).tool) ?? count.lastTool;
    }
-   if (!tools) return;
-   run.tools = tools;
-   if (last) run.lastTool = last;
-   run.activity = `${last} · ${tools} tool call${tools === 1 ? '' : 's'}`;
+   return count;
+}
+
+/** Shows a task log's count on a running subagent's row; false when that changed nothing. */
+export function applyTaskLogCount(run: AgentRun, count: TaskLogCount): boolean {
+   if (run.status !== 'running' || !count.tools) return false;
+   const activity = `${count.lastTool} · ${count.tools} tool call${count.tools === 1 ? '' : 's'}`;
+   if (run.tools === count.tools && run.activity === activity) return false;
+   run.tools = count.tools;
+   if (count.lastTool) run.lastTool = count.lastTool;
+   run.activity = activity;
+   return true;
 }
 
 function finishTool(t: Transcript, tool: ToolBlock, isError: boolean, content: unknown, details: unknown): void {

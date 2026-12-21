@@ -27,7 +27,7 @@ import {
 } from './picker.ts';
 import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFilteredInput } from './paste.ts';
 import { OmoRpc, type UiResponse } from './rpc.ts';
-import { listSessions, readTaskLog, shouldFollowReplacement } from './sessions.ts';
+import { followTaskLog, forgetTaskLog, listSessions, shouldFollowReplacement, taskLogCursor, type TaskLogCursor } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { autoTitle } from './title.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
@@ -41,7 +41,7 @@ import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from '.
 import {
    applyEvent,
    applySessionStats,
-   applyTaskLog,
+   applyTaskLogCount,
    applyUiRequest,
    emptyTranscript,
    loadMessages,
@@ -471,14 +471,24 @@ if (!session) {
    };
    if (resume && ready) openSessionPicker().catch(report('Listing sessions'));
 
+   /** How far each running background subagent's task log has been read. */
+   const taskLogs = new Map<string, TaskLogCursor>();
    /** A background subagent reports nothing over rpc while it works, so its task log is read instead. */
    const followTaskLogs = async (): Promise<void> => {
       const runs = transcript.blocks.flatMap(b => (b.kind === 'tool' && b.status !== 'running' && b.agents?.filter(run => run.status === 'running')) || []);
+      const running = new Set(runs.map(run => run.taskId));
+      for (const id of taskLogs.keys())
+         if (!running.has(id)) {
+            taskLogs.delete(id);
+            forgetTaskLog(id);
+         }
+      let changed = false;
       for (const run of runs) {
-         const log = await readTaskLog(sessionFile, run.taskId);
-         if (log) applyTaskLog(run, log);
+         let cursor = taskLogs.get(run.taskId);
+         if (!cursor) taskLogs.set(run.taskId, (cursor = taskLogCursor()));
+         if ((await followTaskLog(sessionFile, run.taskId, cursor)) && applyTaskLogCount(run, cursor)) changed = true;
       }
-      if (runs.length) schedule();
+      if (changed) schedule();
    };
    const taskLogTimer = setInterval(() => followTaskLogs().catch(report('Reading subagent progress')), TASK_LOG_MS);
 

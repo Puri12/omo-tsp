@@ -38,7 +38,10 @@ primitives instead of being flattened into text.
 | the todo list (`senpi.todo-state`) | a `checklist` pill above the composer, and the list inside each `todo` card |
 | `setStatus` (mode, model, memory, …) and the model | the composer's status bar; the model chip opens the model picker |
 | `select` / `confirm` / `input` dialogs | asked in the composer's seat: `questions` chips, Yes/No buttons, a field |
-| notices, retries, compaction, extension errors | warning and error notices in the transcript |
+| structured `question` requests (several questions, multi-select, Other) | Tern's `questions` list/inline node in the composer |
+| background shells and detached eval cells | `omp.hud.jobs` lines above the composer and job cards in the tray |
+| subagents and jobs over time | Tern's `omp.tray` cards, `/agents`, and the Work Tape overlay (`fleet.tape`) |
+| notices, retries, compaction, extension errors, recovery diagnostics | warning, error and muted notices in the transcript |
 | models and thinking levels | a model `picker` with provider logos and a thinking slider |
 | omo's slash commands and skills | a `/` `picker` at the caret |
 | a plugin command's terminal-only argument picker (`/eni`, `/eni-style` from pi-eni) | a choice `picker` filled from the plugin's own `getArgumentCompletions`; the pick runs `/command <choice>` |
@@ -84,7 +87,11 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Edit and write diffs | Supported | Word-level diff, path and `+N −M` summary, including restored patches | None known |
 | Todo state | Supported | HUD checklist and expanded todo cards | None known |
 | Subagents | Supported | Background, foreground and `tasks: [...]` batches: a row per child with model, live progress (a background child's from its task log), tools, tokens, duration and result; `task_send`, `task_output` and `task_cancel` cards name their subagent and update its row | None known |
-| Questions and dialogs | Supported | Select, confirm, input and editor dialogs in the composer; a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | Advanced multi-field editor flows are simplified |
+| Questions and dialogs | Supported | Select, confirm, input, editor and structured `question` dialogs in the composer (`grant_select` and `question` capabilities advertised); a dialog omo-tsp cannot draw is shown with its text and waits for you to dismiss it, never answered for you | A question's free-text comment is not collected |
+| Background jobs | Supported | `background_set` and `job_widget_state` fold into `omp.hud.jobs` lines and tray cards; an eval cell stops through `eval_cells.stop` | omo has no RPC command to stop one background shell alone |
+| Subagent tray and Work Tape | Supported | `omp.tray` cards for subagents and jobs (peek, open, stop, dismiss), `/agents`, and the Work Tape overlay with lanes and spans | `tray.retry` has no omo equivalent |
+| Recovery diagnostics | Supported | Long-context, resume-fallback and session-continuity diagnostics mirror omo's TUI notices | Other diagnostic types stay hidden |
+| Tern retention | Supported | Finished top-level blocks are settled and their nodes cached until what they show changes | Tern can still drop old settled blocks under its budget |
 | Models and thinking levels | Supported | Model picker, thinking slider, Ctrl+P and Shift+Tab | Fallback chains show as notices, the full failure list in a folded section |
 | Retry and fallback | Supported | Retry completion, failure, fallback model and reason notices | None known |
 | Compaction | Supported | Start, success, cancellation, failure and token summary notices | Requires a context large enough to trigger compaction |
@@ -95,6 +102,7 @@ lost or simplified, especially when a session is reopened with `--continue`.
 | Images and pasted attachments | Supported | Attachment pills, thumbnails, zoomable images, and images a tool returns (a Read of a PNG) in its card | Tern's own file preview drops SVG `<text>`; omo-tsp's cards draw it |
 | Custom extension messages | Supported | omo wake/completion messages update subagent rows; messages omo displays (`display: true`, such as a loop-guard warning) show as notices | Hidden ones are model context and stay hidden, as in omo's TUI |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
+| Tern restart resume (OSC 7577) | Supported | Reports the current session as the pane's resume command, updated by a fresh session, `/new`, `/resume` and `--resume`; Tern reopens omo-tsp with `--session <file>` when the session daemon restarts; a user quit clears it | Tern restores after a daemon restart, not when a window reopens on a live daemon |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` and the other terminal-only screens show where to run them |
 | Shell commands | Supported | `!command` runs in omo's shell and its output reaches the model on the next prompt; `!!command` keeps the output from the model; Esc stops it | None known |
@@ -123,6 +131,9 @@ Phase 1 through Phase 4 are complete. The current remaining work and fixture mat
 - Complete: plugin argument lists read from the plugin itself
 - Complete: plugin screens drawn with `ctx.ui.custom()` open in plain omo in a split
 - Complete: `omo --resume`, subagent progress, keyboard shortcuts, image previews and the optional items
+- Complete: Tern 1.0.1 alignment (picker token anchors, image bounds, session-scoped models, Tern `error`/`gone`/`focus`)
+- Complete: structured `question` dialogs, background jobs, subagent/job tray, Work Tape and `/agents`
+- Complete: Tern restart resume (OSC 7577) follows the current session through `/new`, `/resume` and `--resume`
 
 Every roadmap item is done; see [ROADMAP.md](ROADMAP.md) for what each one covers.
 
@@ -164,6 +175,7 @@ For the local Tern shortcut, the shell function routes session options such as `
 | `/new` | Start a new session |
 | `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo's session commands, run through rpc; `/copy` copies through OSC 52 |
 | `/fork`, `/tree`, `/clone`, `/trust` | Pick an earlier prompt, a point in the session tree, or a trust choice; `/fork` and `/tree` put the chosen prompt back in the composer |
+| `/agents` | Subagents and background jobs: moves focus to the tray when it has cards, else opens a list |
 | `/hotkeys`, `/help` | Show the keyboard shortcuts |
 | Ctrl+C | Interrupt, else clear the draft, else quit |
 | Ctrl+D (empty draft), `/exit` | Quit |
@@ -188,7 +200,7 @@ Tern without spending tokens:
 OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 ```
 
-Then send `tools`, `agents`, `ask`, `errors` or `stream`.
+Then send `tools`, `agents`, `ask`, `question`, `jobs`, `errors` or `stream`.
 
 For compatibility coverage, the fixture also accepts `lifecycle`. It replays widget/editor/cost requests,
 compaction, retry, fallback and custom wake events without contacting a model:
@@ -206,6 +218,9 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/rpc.ts` | omo child process and JSONL RPC commands |
 | `src/transcript.ts` | event folding, session restore and block state |
 | `src/view.ts` | transcript/composer blocks mapped to TSP nodes |
+| `src/fleet.ts` | subagent/job tray, `omp.hud.jobs` lines and the Work Tape overlay |
+| `src/questions.ts` | structured `question` request state and answers |
+| `src/format.ts` | shared number formatting (`12K`, `1.5M`) |
 | `src/diff.ts` | edit and write summaries |
 | `src/picker.ts` | command, model, thinking and choice pickers |
 | `src/commands.ts` | omo TUI commands run through rpc |
@@ -213,7 +228,7 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/arguments.ts`, `src/completion-host.ts` | plugin argument lists, read in a short-lived Bun process |
 | `src/paste.ts` | pasted image data and attachment handling |
 | `test/` | deterministic transcript, view, picker, diff and paste coverage |
-| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `errors`, `stream` and `lifecycle` event scenarios |
+| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `question`, `jobs`, `errors`, `stream` and `lifecycle` event scenarios |
 
 ## License
 

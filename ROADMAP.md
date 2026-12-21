@@ -51,6 +51,30 @@ Edit diff, todo, subagent row와 최종 파일 내용을 확인했습니다.
 fake omo의 `lifecycle` 시나리오를 실제 Tern tab에서 실행해 widget, editor text, subagent cost,
 compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니다.
 
+### Phase 5 — Tern 1.0.1 · omo 5.1.149 정렬 (완료)
+
+- [x] Tern 1.0.1 맞춤: thought의 `collapsed` 제거(사용자 Fold thinking 설정 존중), 이미지 bound를 `ch`/`lines`로,
+  inline picker `anchor.query`를 실제 token 범위로, `set_model`에 `scope:'session'`(capability 확인 시)
+- [x] Tern 이벤트 처리: `error`(중복 제거 notice), `gone`(surface 재열기), `focus`, `features`(tray/jobs on·off)
+- [x] omo 이벤트 보강: `commands_changed`·`loaded_surfaces_changed` 캐시 무효화, `extension_error`의 `notice` 사용,
+  `retry_fallback_unavailable`·`transcript_write_failed`·`session_recovered`·`provider_wait`·복구 diagnostic,
+  `compactionSummary`·`branchSummary` 복원, `bash_execution_update` id 매칭, `optionIds`, `toolcall_start` id/toolName
+- [x] 구조화 `question` dialog(Tern `questions`), `grant_select`·`question`·`extension_events`·`background_set`
+  client capability, `pendingQuestions` 복원, `question_resolved`
+- [x] 백그라운드 job(`background_set`, `job_widget_state`)을 `omp.hud.jobs` 줄과 tray 카드로 표시, eval 셀은
+  `eval_cells.stop`
+- [x] Tern `omp.tray` subagent/job 카드(peek·open·stop·dismiss), `/agents`, Work Tape(`omp.overlay.tape`)
+- [x] 완료된 최상위 block `settle`과 block node 캐시, 세션 목록을 마지막 활동 시각으로 정렬하고 긴 파일 끝의
+  늦은 rename 읽기
+- [x] QA 보강: tray 버튼 action의 Tern `act`/`value` 분리 처리, `widget:` 명령의 `=` 보존, 같은 task id 중복 시
+  tray 카드 dedupe, multi question의 텍스트 답변 표시
+- [x] Tern 재시작 resume(OSC 7577) 확인: 새 세션·`/new`·`/resume`·`--resume`마다 현재 세션을 보고하고,
+  격리된 Tern daemon을 재시작했을 때 `--session <파일>`로 같은 세션이 복원됨
+- [x] `/resume` 명령 picker 수정: `LOCAL_COMMANDS`에 `/resume` 별칭 추가(이전에는 `/goal`로 잘못 완성됨),
+  일치하는 명령이 없을 때 Enter가 picker만 닫지 않고 입력을 전송
+- 남은 것: `tray.retry`(omo에 대응 명령 없음), 셸 background job 하나만 중단(omo RPC에 없음),
+  실제로 도는 subagent·background shell·eval cell 상태의 tray/Work Tape/jobs QA
+
 ## 남은 업무
 
 우선순위 기준:
@@ -215,6 +239,8 @@ Tern composer에 시나리오 이름을 입력합니다.
 | `tools` | todo, read, grep, edit, write, eval, bash, web search |
 | `agents` | background task 시작·완료·통계, `task_send`·`task_cancel`, foreground batch 진행·성공·실패 |
 | `ask` | select, confirm, input dialog |
+| `question` | 구조화 question dialog(여러 질문, multi-select, Other)와 응답 |
+| `jobs` | `background_set`, `job_widget_state`, `omp.hud.jobs` 줄과 job tray 카드 |
 | `errors` | notify, extension error, retry start, failed tool |
 | `unsupported` | 빈 select·모르는 dialog의 Dismiss, 모르는 fire-and-forget 요청 notice 갱신 |
 | `stream` | thinking, Markdown 표, fenced code, 목록 |
@@ -234,3 +260,15 @@ bun run typecheck
 - `tsc --noEmit` 통과
 - 항목마다 실제 omo 또는 fake omo fixture로 Tern QA 통과(각 항목에 기록)
 - QA 후 소유 프로세스 정리 및 작업 트리 clean
+
+Tern 1.0.1 / omo 5.1.149 정렬 QA(2026-12-21) 결과:
+
+- 93개 테스트 통과, snapshot 1개 통과, `tsc --noEmit` 통과
+- fake omo `tools`·`agents`·`ask`·`question`·`jobs`·`stream`·`errors`·`lifecycle`을 실제 Tern 1.0.1에서 실행: Tern `error` 0건,
+  tray 카드/버튼(`tray.thread`, `tray.kill`), `/agents` focus bump, Work Tape 열기·닫기 확인
+- 실제 omo 5.1.149 QA: `/qa-question` 구조화 질문 왕복, `!echo` 셸, `/model` 세션 범위 전환(기기 기본 모델 유지),
+  `/qa-notify`·`/qa-silent`(plain omo split), `/task-kill` 안내 확인
+- `question` capability가 없을 때의 순차 select fallback은 기존 `ask` 시나리오로 확인
+- Tern 재시작 resume QA: 격리된 Tern daemon에서 omo-tsp를 띄우고 daemon을 stop/start → `--session <파일>`로
+  같은 세션과 transcript가 복원됨. `/resume`과 `--resume` picker로 고른 세션도 record에 반영되어 재시작 후 그 세션으로 복원됨
+- `/resume` picker QA: 실제 Tern에서 `/resume` → Enter(완성) → Enter(picker) → 선택으로 세션 전환, `/goal`로 잘못 완성되지 않음

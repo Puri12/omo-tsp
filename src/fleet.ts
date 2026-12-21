@@ -43,6 +43,14 @@ export interface FleetItem {
    job?: 'bash' | 'eval';
 }
 
+/** The action a tray or Tape button names: Tern splits `act=value` into `act` and `value`; older callers pass both in `act`. */
+export function fleetAction(act: string, value: unknown): { name: string; ref: string } {
+   const split = act.indexOf('=');
+   const name = split < 0 ? act : act.slice(0, split);
+   const ref = split < 0 ? (typeof value === 'string' ? value : '') : act.slice(split + 1);
+   return { name, ref };
+}
+
 export const TRAY_ID = 'dock.tray';
 export const TAPE_ID = 'layer.tape.tape';
 const JOB_LINES = 3;
@@ -60,7 +68,7 @@ function agentItem(run: AgentRun, tool: Extract<Block, { kind: 'tool' }>): Fleet
       ref: run.taskId,
       item: 'agent',
       status,
-      name: run.category ?? 'task',
+      name: run.name ?? run.category ?? 'task',
       doing: (status === 'running' && run.activity) || run.summary,
       ...(tool.at !== undefined ? { start: tool.at } : {}),
       ...(end !== undefined ? { end } : {}),
@@ -90,7 +98,13 @@ export function fleetItems(t: Transcript, dismissed: Set<string>): FleetItem[] {
          job: job.kind,
       })
    );
-   return [...agents, ...jobs]
+   // A task id is one card: a replayed or restored run with the same id replaces the older one (newest start wins).
+   const latest = new Map<string, FleetItem>();
+   for (const item of [...agents, ...jobs]) {
+      const previous = latest.get(item.ref);
+      if (!previous || (item.start ?? 0) >= (previous.start ?? 0)) latest.set(item.ref, item);
+   }
+   return [...latest.values()]
       .filter(item => item.status === 'running' || !dismissed.has(item.ref))
       .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 }

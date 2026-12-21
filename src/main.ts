@@ -31,8 +31,8 @@ import { listSessions, readTaskLog } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
-import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, type LocalCommand } from './commands.ts';
-import { TAPE_ID, TRAY_ID, fleetItems, type TrayState } from './fleet.ts';
+import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, widgetCommand, type LocalCommand } from './commands.ts';
+import { TAPE_ID, TRAY_ID, fleetAction, fleetItems, type TrayState } from './fleet.ts';
 import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -935,9 +935,7 @@ if (!session) {
     * card's own button.
     */
    const trayAction = (act: string, value: unknown): void => {
-      const split = act.indexOf('=');
-      const name = split < 0 ? act : act.slice(0, split);
-      const ref = split < 0 ? (typeof value === 'string' ? value : '') : act.slice(split + 1);
+      const { name, ref } = fleetAction(act, value);
       switch (name) {
          case 'tray.peek':
             tray.peek = ref || undefined;
@@ -1003,11 +1001,11 @@ if (!session) {
          return true;
       }
       if (event.ev === 'action' && (event.id === TRAY_ID || event.id === TAPE_ID)) {
-         trayAction(event.act ?? '', event.raw.value);
+         trayAction(event.act ?? '', event.value);
          return true;
       }
       if (event.ev === 'action' && event.act?.startsWith('tray.')) {
-         trayAction(event.act, undefined);
+         trayAction(event.act, event.value);
          return true;
       }
       if (event.ev === 'edit') {
@@ -1053,7 +1051,7 @@ if (!session) {
          return true;
       }
       if (event.ev === 'action' && event.act?.startsWith('widget:')) {
-         return send(event.act.slice('widget:'.length));
+         return send(widgetCommand(event.act, event.value));
       }
       if (picker && 'id' in event && event.id === PICKER_ID) {
          pickerOutcome(pickerEvent(picker, event as { ev: string; act?: string; item?: string; value?: unknown }));

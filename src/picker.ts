@@ -81,6 +81,7 @@ export type Picker = ModelPicker | CommandPicker | ChoicePicker | SessionPicker;
  */
 export const LOCAL_COMMANDS: readonly PickItem[] = [
    { id: 'sessions', label: '/sessions', detail: 'Open a saved session from this folder' },
+   { id: 'resume', label: '/resume', detail: 'Open a saved session from this folder (alias of /sessions)' },
    { id: 'new', label: '/new', detail: 'Start a new session' },
    { id: 'compact', label: '/compact', detail: 'Compact the context now, optionally with instructions' },
    { id: 'rename', label: '/rename', detail: 'Rename this session' },
@@ -298,8 +299,12 @@ export function pickerKey(picker: Picker, key: Key): PickerOutcome | 'unhandled'
       return { type: 'none' };
    }
    if (picker.kind === 'command') {
-      if ((key.name === 'enter' && !key.shift && !key.alt) || key.name === 'tab')
-         return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
+      if (key.name === 'enter' && !key.shift && !key.alt) {
+         // Nothing matched the word (a command omo-tsp handles itself, an alias, or a typo): let the composer send it.
+         if (!picker.selected) return 'unhandled';
+         return { type: 'command', name: picker.selected };
+      }
+      if (key.name === 'tab') return picker.selected ? { type: 'command', name: picker.selected } : { type: 'close' };
       return 'unhandled';
    }
    if (key.name === 'enter') return chosen(picker);

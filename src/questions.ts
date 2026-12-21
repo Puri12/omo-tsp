@@ -105,7 +105,8 @@ export function shownAnswers(dialog: QuestionDialog): Record<string, string | st
       dialog.questions.flatMap(q => {
          const answer = answers[q.id];
          if (!answer) return [];
-         return [[q.id, q.multiSelect ? answer.selected : (answer.selected[0] ?? answer.text ?? '')]];
+         const shown = q.multiSelect ? (answer.selected.length ? answer.selected : (answer.text ?? [])) : (answer.selected[0] ?? answer.text ?? '');
+         return [[q.id, shown]];
       })
    );
 }

@@ -6,6 +6,8 @@ export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled';
 
 export interface AgentRun {
    taskId: string;
+   /** The subagent's own name (`bg-03`, `r20-notices`), when omo reports one. */
+   name?: string;
    summary: string;
    status: 'running' | 'done' | 'failed' | 'aborted';
    category?: string;
@@ -428,6 +430,7 @@ function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError
       const run: AgentRun = {
          ...known,
          taskId,
+         name: str(report.name) ?? str(spec.name) ?? known?.name,
          summary: str(report.task_summary) ?? str(spec.task_summary) ?? known?.summary ?? 'Subagent',
          status,
          category: str(report.category) ?? str(spec.category) ?? known?.category,
@@ -522,6 +525,7 @@ function applyTaskCompletions(t: Transcript, message: Record<string, unknown>): 
          const stats = record(completion.run_stats);
          Object.assign(run, {
             status: agentStatus(completion.status),
+            name: str(completion.name) ?? run.name,
             model: str(record(completion.resolved_model).display) ?? run.model,
             tools: num(stats.tool_calls),
             tokens: num(stats.total_tokens) ?? num(completion.tokens),

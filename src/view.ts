@@ -257,7 +257,7 @@ function agentNode(block: Tool, agent: AgentRun, key: string, now: number): Node
       {
          key,
          role: 'omp.agent',
-         name: agent.category ?? 'task',
+         name: agent.name ?? agent.category ?? 'task',
          task: agent.summary,
          status: agent.status,
          ...(agent.model ? { model: agent.model } : {}),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Tree } from '@stencil-hq/tern';
-import { commandsAfter } from '../src/commands.ts';
+import { commandsAfter, showsSomething, widgetCommand } from '../src/commands.ts';
 import { tokenRange, commandToken, pickerNode, commandPicker } from '../src/picker.ts';
 import { pickChoice, questionAnswers, questionDialog, parseQuestions, setPicked, setQuestionStep, shownAnswers } from '../src/questions.ts';
 import { childEnv, mergeCapabilities } from '../src/rpc.ts';
@@ -77,6 +77,14 @@ describe('questions', () => {
       expect(dialog.text).toBe('');
       expect(dialog.texts.parts).toBe('and docs');
       expect(shownAnswers(dialog)).toEqual({ db: 'PostgreSQL', parts: ['UI'] });
+   });
+
+   test('shows a multi question typed answer even without picks', () => {
+      const dialog = questionDialog('q', '', parseQuestions(raw));
+      setQuestionStep(dialog, 1);
+      dialog.text = 'just the docs';
+      expect(questionAnswers(dialog)).toEqual({ parts: { selected: [], text: 'just the docs' } });
+      expect(shownAnswers(dialog)).toEqual({ parts: 'just the docs' });
    });
 
    test('takes the picks Tern reports, ignores unknown labels, and leaves unanswered questions out', () => {
@@ -171,6 +179,16 @@ describe('omo 5.1.149 events', () => {
       applyEvent(t, ev({ type: 'bash_execution_update', id: second.shellId, delta: 'b\n' }), 2);
       applyEvent(t, ev({ type: 'bash_execution_update', delta: 'c\n' }), 3);
       expect([first.output, second.output]).toEqual(['a\n', 'b\nc\n']);
+   });
+});
+
+describe('Tern action names', () => {
+   test('chrome-only events and widget commands keep their full command', () => {
+      expect(showsSomething(ev({ type: 'model_changed' }))).toBe(false);
+      expect(showsSomething(ev({ type: 'thinking_level_changed' }))).toBe(false);
+      expect(showsSomething(ev({ type: 'service_tier_changed' }))).toBe(false);
+      expect(widgetCommand('widget:/check x', '1')).toBe('/check x=1');
+      expect(widgetCommand('widget:/check', undefined)).toBe('/check');
    });
 });
 

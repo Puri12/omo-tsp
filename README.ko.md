@@ -38,7 +38,10 @@ Roadmap: [ROADMAP.md](ROADMAP.md)
 | todo list (`senpi.todo-state`) | composer 위 checklist와 todo card |
 | `setStatus`와 모델 | composer status bar와 모델 picker |
 | `select` / `confirm` / `input` dialog | composer 영역의 선택 chip, Yes/No 버튼, 입력창 |
-| retry·compaction·extension error | transcript의 상태 notice |
+| 구조화 `question` 요청(여러 질문·multi-select·Other) | composer의 Tern `questions` list/inline node |
+| 백그라운드 셸과 detached eval 셀 | composer 위 `omp.hud.jobs` 줄과 tray의 job 카드 |
+| 시간에 따른 subagent와 job | Tern `omp.tray` 카드, `/agents`, Work Tape overlay(`fleet.tape`) |
+| retry·compaction·extension error·복구 diagnostic | transcript의 warning·error·muted notice |
 | 모델과 thinking level | provider logo와 thinking slider가 있는 model picker |
 | omo slash command와 skill | 입력 중 나타나는 `/` picker |
 | 플러그인 명령의 터미널 전용 인자 picker(`/eni`, `/eni-style` 등) | 플러그인의 `getArgumentCompletions`로 채운 선택 picker, 고르면 `/command <choice>` 실행 |
@@ -81,7 +84,11 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Edit·write diff | 지원 | 단어 단위 diff, `+N −M`와 복원 patch 표시 | 알려진 문제 없음 |
 | Todo 상태 | 지원 | HUD checklist와 펼칠 수 있는 todo card | 알려진 문제 없음 |
 | Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·실시간 진행(background는 task log에서)·도구·토큰·시간·결과 표시, `task_send`·`task_output`·`task_cancel` 카드는 대상 subagent를 표시하고 그 row 상태를 갱신 | 알려진 문제 없음 |
-| 질문과 dialog | 지원 | select, confirm, input, editor를 composer에서 표시. 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음) | 복잡한 다중 필드 editor는 단순화됨 |
+| 질문과 dialog | 지원 | select, confirm, input, editor와 구조화 `question`을 composer에서 표시(`grant_select`, `question` capability 광고). 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음) | 질문의 자유 텍스트 comment는 받지 않음 |
+| 백그라운드 작업 | 지원 | `background_set`과 `job_widget_state`를 `omp.hud.jobs` 줄과 tray 카드로 접음. eval 셀은 `eval_cells.stop`으로 중단 | 셸 작업 하나만 멈추는 omo RPC 명령은 없음 |
+| Subagent tray와 Work Tape | 지원 | subagent·job의 `omp.tray` 카드(peek·open·stop·dismiss), `/agents`, 레인과 span이 있는 Work Tape overlay | `tray.retry`에 대응하는 omo 명령 없음 |
+| 복구 diagnostic | 지원 | long-context, resume fallback, session continuity diagnostic을 omo TUI와 같은 notice로 표시 | 그 밖의 diagnostic 종류는 숨김 |
+| Tern retention | 지원 | 완료된 최상위 block을 settle하고 표시 내용이 바뀔 때까지 node를 캐시 | Tern이 오래된 settled block을 budget에 따라 버릴 수 있음 |
 | 모델과 thinking level | 지원 | 모델 picker와 thinking slider | fallback chain은 notice로 표시, 전체 실패 목록은 접힌 section |
 | Retry·fallback | 지원 | retry 완료·실패와 fallback 모델·이유 notice 표시 | 알려진 문제 없음 |
 | Compaction | 지원 | 시작·성공·취소·실패와 token 요약 표시 | compaction을 일으킬 만큼 context가 필요 |
@@ -92,6 +99,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 이미지와 attachment | 지원 | pill, thumbnail, zoomable image, 도구가 돌려준 이미지(PNG Read 등)를 그 카드에 표시 | Tern 자체 파일 미리보기는 SVG `<text>`를 빠뜨림, omo-tsp 카드는 표시 |
 | Custom extension message | 지원 | omo wake/completion은 subagent 행에 반영, omo가 보여 주는 메시지(`display: true`, loop guard 경고 등)는 notice로 표시 | 숨겨진 메시지는 model context라 omo TUI처럼 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
+| Tern 재시작 resume (OSC 7577) | 지원 | 현재 세션을 pane의 resume 명령으로 보고. 새 세션·`/new`·`/resume`·`--resume`마다 갱신하고, 세션 daemon이 재시작되면 Tern이 `--session <파일>`로 omo-tsp를 다시 엶. 사용자가 종료하면 record를 지움 | Tern은 daemon이 재시작될 때만 복원하며, 살아 있는 daemon의 창을 다시 열 때는 복원하지 않음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 지원 | omo rpc 모드가 `interactive_only`로 거절하므로 omo-tsp가 대응 rpc로 실행 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`; `/login`, `/settings` 등 터미널 전용 화면은 실행할 곳을 안내 |
 | 셸 명령 | 지원 | `!명령`은 omo 셸에서 실행하고 출력은 다음 prompt에 모델에게 전달. `!!명령`은 출력을 모델에게 보내지 않음. Esc로 중단 | 알려진 문제 없음 |
@@ -120,6 +128,9 @@ Phase 1~4의 주요 구현과 QA를 완료했습니다. 현재 남은 업무와 
 - 완료: 플러그인 인자 목록을 플러그인에서 직접 읽기
 - 완료: `ctx.ui.custom()`으로 그리는 플러그인 화면은 split의 원래 omo로 열기
 - 완료: `omo --resume`, subagent 진행 표시, 단축키, 이미지 미리보기, 선택적 개선 항목
+- 완료: Tern 1.0.1 정렬(picker token anchor, 이미지 bound, 세션 범위 model, Tern `error`/`gone`/`focus`)
+- 완료: 구조화 `question` dialog, 백그라운드 job, subagent/job tray, Work Tape, `/agents`
+- 완료: Tern 재시작 resume(OSC 7577)이 `/new`, `/resume`, `--resume`의 현재 세션을 따라감
 
 로드맵 항목을 모두 마쳤습니다. 항목별 내용은 [ROADMAP.md](ROADMAP.md)에 있습니다.
 
@@ -158,6 +169,7 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 | `/new` | 새 세션 시작 |
 | `/compact`, `/rename`, `/thinking`, `/session`, `/copy`, `/export` | omo 세션 명령을 rpc로 실행, `/copy`는 OSC 52로 복사 |
 | `/fork`, `/tree`, `/clone`, `/trust` | 이전 질문·세션 트리 지점·신뢰 선택지를 골라 실행, `/fork`와 `/tree`는 고른 질문을 입력창에 복원 |
+| `/agents` | subagent와 백그라운드 작업: tray에 카드가 있으면 focus를 tray로 옮기고, 없으면 목록을 엶 |
 | `/hotkeys`, `/help` | 단축키 목록 표시 |
 | Ctrl+C | 실행 중이면 중단, 아니면 draft 삭제, 다시 누르면 종료 |
 | 빈 입력창에서 Ctrl+D, `/exit` | 종료 |
@@ -180,6 +192,9 @@ bun run typecheck
 | `src/rpc.ts` | omo child process와 JSONL RPC 명령 |
 | `src/transcript.ts` | 이벤트 folding, 세션 복원과 block 상태 |
 | `src/view.ts` | transcript/composer block을 TSP node로 변환 |
+| `src/fleet.ts` | subagent/job tray, `omp.hud.jobs` 줄, Work Tape overlay |
+| `src/questions.ts` | 구조화 `question` 요청 상태와 답변 |
+| `src/format.ts` | 공용 숫자 포맷(`12K`, `1.5M`) |
 | `src/diff.ts` | edit·write 요약과 diff 변환 |
 | `src/picker.ts` | command·model·thinking·choice picker |
 | `src/commands.ts` | rpc로 실행하는 omo TUI 명령 |
@@ -187,7 +202,7 @@ bun run typecheck
 | `src/arguments.ts`, `src/completion-host.ts` | 짧게 뜨는 Bun 프로세스에서 읽는 플러그인 인자 목록 |
 | `src/paste.ts` | 이미지 paste와 attachment 처리 |
 | `test/` | transcript·view·picker·diff·paste 테스트 |
-| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `errors`, `stream`, `lifecycle` 시나리오 |
+| `test/fixtures/fake-omo.ts` | `tools`, `agents`, `ask`, `question`, `jobs`, `errors`, `stream`, `lifecycle` 시나리오 |
 
 ## 라이선스
 

@@ -141,6 +141,9 @@ const SILENT_EVENTS = new Set([
    'extension_event',
    'background_set',
    'session_info_changed',
+   'model_changed',
+   'thinking_level_changed',
+   'service_tier_changed',
 ]);
 /** Extension UI requests that only update standing chrome (the footer, the title), not a command's own output. */
 const SILENT_UI = new Set(['setStatus', 'setTitle', 'setSubagentCost']);
@@ -153,4 +156,10 @@ const SILENT_UI = new Set(['setStatus', 'setTitle', 'setSubagentCost']);
 export function showsSomething(event: { readonly type: string } & Record<string, unknown>): boolean {
    if (SILENT_EVENTS.has(event.type)) return false;
    return event.type !== 'extension_ui_request' || !SILENT_UI.has(String(event.method));
+}
+
+/** The command a `widget:<command>` button runs; Tern splits an `=` in the action name into `value`. */
+export function widgetCommand(act: string, value: unknown): string {
+   const command = act.slice('widget:'.length);
+   return value === undefined ? command : `${command}=${String(value)}`;
 }

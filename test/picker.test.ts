@@ -95,6 +95,16 @@ describe('choice picker', () => {
    });
 });
 
+describe('long lists', () => {
+   test('send only the shown rows, counting the whole list in total', () => {
+      const many = listPicker('session', Array.from({ length: 450 }, (_, at) => ({ id: `s${at}`, label: `Session ${at}` })));
+      const props = new Tree('layer', pickerNode(many, 'composer')).props as { items: { id: string }[]; order: string[]; total: number };
+      expect(props.items.length).toBeLessThanOrEqual(200);
+      expect(props.items.map(item => item.id)).toEqual(props.order);
+      expect(props.total).toBe(450);
+   });
+});
+
 describe('shortcut list', () => {
    test('is only read: Enter or the Close action closes it', () => {
       const picker = listPicker('hotkeys', [{ id: '0', label: 'Ctrl+P', detail: 'next model' }]);

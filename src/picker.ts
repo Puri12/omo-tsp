@@ -399,9 +399,9 @@ export function tokenRange(token: CommandToken): { from: number; to: number } {
 
 export function pickerNode(picker: Picker, composerEditor: string): Node {
    const rows = shown(picker);
-   // A project can hold thousands of files: a file picker sends only the rows that match.
+   // Tern draws the rows in `order` and counts from `total`, so only the shown rows go out, however long the list.
    const files = picker.kind === 'command' && picker.token.kind !== 'command';
-   const items = (files ? rows : picker.items).map(item => ({
+   const items = rows.map(item => ({
       id: item.id,
       label: item.label,
       ...(item.detail && item.detail !== item.label ? { detail: item.detail } : {}),

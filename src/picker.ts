@@ -330,7 +330,15 @@ export function pickerEvent(picker: Picker, event: { ev: string; act?: string; i
    return { type: 'none' };
 }
 
-export function pickerNode(picker: Picker, composerEditor: string, draftLength: number): Node {
+/**
+ * The part of the draft an inline picker's query stands for, which Tern hides while it draws the query in the bar:
+ * a `/command` or `@file` token without its sigil, or the whole path word.
+ */
+export function tokenRange(token: CommandToken): { from: number; to: number } {
+   return { from: token.kind === 'path' ? token.start : token.start + 1, to: token.end };
+}
+
+export function pickerNode(picker: Picker, composerEditor: string): Node {
    const rows = shown(picker);
    // A project can hold thousands of files: a file picker sends only the rows that match.
    const files = picker.kind === 'command' && picker.token.kind !== 'command';
@@ -354,7 +362,7 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
          ...common,
          total: rows.length,
          noun: 'files',
-         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         anchor: { caret: composerEditor, query: tokenRange(picker.token) },
          search: 'bar',
          query: picker.query,
          preview: 'none',
@@ -364,7 +372,7 @@ export function pickerNode(picker: Picker, composerEditor: string, draftLength: 
       return node('picker', {
          ...common,
          noun: 'commands',
-         anchor: { caret: composerEditor, query: { from: 0, to: draftLength } },
+         anchor: { caret: composerEditor, query: tokenRange(picker.token) },
          search: 'bar',
          query: picker.query,
          preview: 'none',

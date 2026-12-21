@@ -15,9 +15,35 @@ type RpcResponse = {
 export type UiResponse =
    | { readonly id: string; readonly value: string }
    | { readonly id: string; readonly confirmed: boolean }
-   | { readonly id: string; readonly cancelled: true };
+   | { readonly id: string; readonly cancelled: true }
+   | { readonly id: string; readonly answers: Record<string, { selected: string[]; text?: string }>; readonly comment?: string };
 
 const STDERR_TAIL = 20;
+/** How long an omo that never answers `get_protocol_info` is waited for before it counts as advertising nothing. */
+const PROTOCOL_INFO_MS = 3000;
+
+/**
+ * What omo-tsp can draw beyond the base protocol: `grant_select` (MCP skill-env selects, which it draws as any
+ * select) and `question` (structured questions, drawn with Tern's `questions`).
+ */
+export const CLIENT_CAPABILITIES = ['grant_select', 'question'];
+
+/** omo's client capability variables (the upstream name and omo's rebranded one); either is read. */
+const CAPABILITY_VARS = ['SENPI_RPC_CLIENT_CAPABILITIES', 'OMO_RPC_CLIENT_CAPABILITIES'];
+
+/** A comma-separated capability list with `wanted` added, keeping what was already there. */
+export function mergeCapabilities(existing: string | undefined, wanted: readonly string[]): string {
+   const names = (existing ?? '').split(',').map(name => name.trim()).filter(Boolean);
+   for (const name of wanted) if (!names.includes(name)) names.push(name);
+   return names.join(',');
+}
+
+/** The child's environment: the parent's, with omo-tsp's client capabilities advertised. */
+export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+   const next = { ...env };
+   for (const name of CAPABILITY_VARS) next[name] = mergeCapabilities(env[name], CLIENT_CAPABILITIES);
+   return next;
+}
 
 /** `omo --mode rpc` as a child: JSONL commands in, responses and events out. */
 export class OmoRpc {
@@ -27,6 +53,7 @@ export class OmoRpc {
    #onEvent: (event: RpcEvent) => void = () => {};
    #exited: Error | undefined;
    #onExit: (error: Error) => void = () => {};
+   #capabilities: Promise<string[]> | undefined;
 
    private constructor(child: ChildProcessWithoutNullStreams) {
       this.#child = child;
@@ -43,7 +70,7 @@ export class OmoRpc {
    }
 
    static async start(command: string, args: readonly string[], cwd: string): Promise<OmoRpc> {
-      const child = spawn(command, ['--mode', 'rpc', ...args], { cwd, stdio: 'pipe', env: process.env });
+      const child = spawn(command, ['--mode', 'rpc', ...args], { cwd, stdio: 'pipe', env: childEnv(process.env) });
       await new Promise<void>((resolve, reject) => {
          child.once('spawn', resolve);
          child.once('error', reject);
@@ -81,9 +108,33 @@ export class OmoRpc {
       });
    }
 
-   /** Runs a shell command for the person (`!command`); `hidden` (`!!`) keeps its output from the model. */
-   bash(command: string, hidden: boolean): Promise<unknown> {
-      return this.#request({ type: 'bash', command, ...(hidden ? { excludeFromContext: true } : {}) });
+   /**
+    * Runs a shell command for the person (`!command`); `hidden` (`!!`) keeps its output from the model. omo echoes
+    * `id` on every `bash_execution_update` of the command.
+    */
+   bash(command: string, hidden: boolean, id?: string): Promise<unknown> {
+      return this.#request({ type: 'bash', command, ...(hidden ? { excludeFromContext: true } : {}) }, id);
+   }
+
+   /**
+    * The capabilities omo advertises (`get_protocol_info`), read once; none from an omo that refuses the command or
+    * does not answer it within `PROTOCOL_INFO_MS`.
+    */
+   capabilities(): Promise<string[]> {
+      if (this.#capabilities) return this.#capabilities;
+      const timeout = Promise.withResolvers<string[]>();
+      setTimeout(() => timeout.resolve([]), PROTOCOL_INFO_MS).unref();
+      this.#capabilities = Promise.race([
+         this.#request({ type: 'get_protocol_info' }).then(
+            data => {
+               const list = (data as { capabilities?: unknown } | null)?.capabilities;
+               return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+            },
+            () => []
+         ),
+         timeout.promise,
+      ]);
+      return this.#capabilities;
    }
 
    abortBash(): Promise<unknown> {
@@ -106,6 +157,11 @@ export class OmoRpc {
       return [...texts(data?.steering), ...texts(data?.followUp)];
    }
 
+   /** Cancels a subagent task through omo's `/task-kill` command, which runs at once even while a turn streams. */
+   killTask(taskId: string, working: boolean): Promise<unknown> {
+      return this.prompt(`/task-kill ${taskId}`, working ? 'steer' : 'now');
+   }
+
    abort(): Promise<unknown> {
       return this.#request({ type: 'abort' });
    }
@@ -122,8 +178,13 @@ export class OmoRpc {
       return this.#request({ type: 'get_available_models' });
    }
 
-   setModel(provider: string, modelId: string): Promise<unknown> {
-      return this.#request({ type: 'set_model', provider, modelId });
+   /**
+    * Switches this session's model. Without `scope` omo also makes it the device's default model, so the scope is
+    * sent wherever omo honours it (`session_model_scope`); an older omo ignores the field and moves the default.
+    */
+   async setModel(provider: string, modelId: string): Promise<unknown> {
+      const scoped = (await this.capabilities()).includes('session_model_scope');
+      return this.#request({ type: 'set_model', provider, modelId, ...(scoped ? { scope: 'session' } : {}) });
    }
 
    async getThinkingLevels(): Promise<string[]> {
@@ -232,9 +293,8 @@ export class OmoRpc {
       this.#onEvent(record as RpcEvent);
    }
 
-   #request(command: Record<string, unknown>): Promise<unknown> {
+   #request(command: Record<string, unknown>, id: string = crypto.randomUUID()): Promise<unknown> {
       if (this.#exited) return Promise.reject(this.#exited);
-      const id = crypto.randomUUID();
       return new Promise((resolve, reject) => {
          this.#pending.set(id, response => {
             this.#pending.delete(id);

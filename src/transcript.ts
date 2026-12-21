@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
+import { parseQuestions, questionDialog, type QuestionDialog } from './questions.ts';
 import type { RpcEvent } from './rpc.ts';
 
 export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled';
@@ -16,6 +17,10 @@ export interface AgentRun {
    prompt?: string;
    /** What a foreground subagent is doing now, from the task tool's progress (`turn 2 (3 tools)`). */
    activity?: string;
+   /** Model requests (turns) the subagent made so far (`run_stats.turns`). */
+   turns?: number;
+   /** The tool the subagent ran last, from its task log. */
+   lastTool?: string;
 }
 
 export interface MessageImage {
@@ -80,6 +85,8 @@ export type Block =
         images?: MessageImage[];
         /** A `!command` the person ran, not a model tool call; `hidden` is `!!`, whose output omo keeps from the model. */
         shell?: 'shared' | 'hidden';
+        /** A `!command`'s request id, which omo echoes on its `bash_execution_update`s. */
+        shellId?: string;
      }
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warning' | 'error'; detail?: { head: string; lines: string[] } };
 
@@ -87,7 +94,8 @@ export type TodoStatus = 'pending' | 'active' | 'done' | 'dropped';
 export type TodoPhase = { name: string; items: { text: string; status: TodoStatus }[] };
 
 export type Dialog =
-   | { id: string; method: 'select'; title: string; options: string[]; selected: number }
+   | { id: string; method: 'select'; title: string; options: string[]; selected: number; optionIds?: string[] }
+   | QuestionDialog
    | { id: string; method: 'confirm'; title: string; message: string }
    | { id: string; method: 'input' | 'editor'; title: string; text: string; cursor: number }
    | { id: string; method: 'unsupported'; title: string; message: string; requested: string };
@@ -110,6 +118,8 @@ export interface Transcript {
    turn?: { start: number; input: number; output: number; cost: number };
    stats: SessionStats;
    version?: string;
+   /** When the provider last sent a byte, while omo reports it silent (`provider_wait`). */
+   providerWait?: number;
 }
 
 export function emptyTranscript(): Transcript {
@@ -217,7 +227,7 @@ export function notice(t: Transcript, text: string, tone: 'info' | 'warning' | '
    t.blocks.push({ kind: 'notice', id: freshId('n'), text, tone });
 }
 
-function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now: number): void {
+function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now: number, resolvedName?: string): void {
    const type = str(event.type);
    if (type === 'thinking_start') {
       currentReply(t).parts.push({ type: 'thought', text: '', live: true, at: now });
@@ -242,12 +252,22 @@ function applyAssistantEvent(t: Transcript, event: Record<string, unknown>, now:
       const part = currentReply(t).parts.findLast(p => p.type === 'text' && p.live);
       if (part) part.live = false;
    } else if (type === 'toolcall_start' || type === 'toolcall_end') {
+      // omo 5.1.149 sends `id` and `toolName` on `toolcall_start` and `toolCall` on `toolcall_end`; older omo sent the
+      // message so far as `partial`.
       const content = record(event.partial).content;
       const call = record(event.toolCall ?? (Array.isArray(content) ? content[Number(event.contentIndex ?? 0)] : undefined));
-      const id = str(call.id);
+      const id = str(call.id) ?? str(event.id);
       if (!id) return;
-      const tool = upsertTool(t, id, str(call.name) ?? 'tool');
-      if (type === 'toolcall_end') tool.args = record(call.arguments);
+      const tool = upsertTool(t, id, resolvedName ?? str(call.name) ?? str(event.toolName) ?? 'tool');
+      if (type === 'toolcall_end' && 'arguments' in call) tool.args = record(call.arguments);
+   }
+}
+
+/** Recovery notices an assistant message carries in `diagnostics` (`details.message`), shown muted for that turn. */
+function showDiagnostics(t: Transcript, message: Record<string, unknown>): void {
+   for (const diagnostic of Array.isArray(message.diagnostics) ? message.diagnostics.map(record) : []) {
+      const text = str(record(diagnostic.details).message);
+      if (text) notice(t, text);
    }
 }
 
@@ -268,6 +288,7 @@ function endAssistantMessage(t: Transcript, message: Record<string, unknown>): v
       notice(t, str(message.errorMessage) ?? 'The request failed.', 'error');
    }
    pruneEmptyReplies(t);
+   showDiagnostics(t, message);
 }
 
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
@@ -335,7 +356,7 @@ function updateAgents(tool: ToolBlock, details: Record<string, unknown>, isError
          activity: status === 'running' ? (activityOf(lines[index] ?? '') ?? known?.activity) : undefined,
       };
       const live = [num(report.toolCalls), num(report.tokens)];
-      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls) ?? live[0]], ['tokens', num(stats.total_tokens) ?? live[1]]] as const)
+      for (const [key, value] of [['took', num(report.duration_ms) ?? num(stats.runtime_ms)], ['tools', num(stats.tool_calls) ?? live[0]], ['tokens', num(stats.total_tokens) ?? live[1]], ['turns', num(stats.turns)]] as const)
          if (value !== undefined) run[key] = value;
       return Object.fromEntries(Object.entries(run).filter(([, value]) => value !== undefined)) as unknown as AgentRun;
    });
@@ -380,6 +401,7 @@ export function applyTaskLog(run: AgentRun, log: string): void {
    }
    if (!tools) return;
    run.tools = tools;
+   if (last) run.lastTool = last;
    run.activity = `${last} · ${tools} tool call${tools === 1 ? '' : 's'}`;
 }
 
@@ -502,8 +524,16 @@ export function applyUiRequest(t: Transcript, event: RpcEvent): void {
       }
       case 'select': {
          const options = Array.isArray(event.options) ? event.options.map(String) : [];
-         if (options.length) t.dialogs.push({ id, method, title, options, selected: 0 });
+         const ids = Array.isArray(event.optionIds) ? event.optionIds.map(String) : [];
+         if (options.length)
+            t.dialogs.push({ id, method, title, options, selected: 0, ...(ids.length === options.length ? { optionIds: ids } : {}) });
          else t.dialogs.push({ id, method: 'unsupported', title, message: 'omo offered no choices.', requested: method });
+         return;
+      }
+      case 'question': {
+         const questions = parseQuestions(event.questions);
+         if (questions.length) t.dialogs.push(questionDialog(id, title, questions));
+         else t.dialogs.push({ id, method: 'unsupported', title, message: requestSummary(event), requested: method });
          return;
       }
       case 'confirm':
@@ -597,7 +627,8 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       }
       case 'message_update':
-         applyAssistantEvent(t, record(event.assistantMessageEvent), now);
+         t.providerWait = undefined;
+         applyAssistantEvent(t, record(event.assistantMessageEvent), now, str(event.resolvedToolName));
          return;
       case 'message_end': {
          const message = record(event.message);
@@ -634,7 +665,10 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
          return;
       }
       case 'bash_execution_update': {
-         const shell = t.blocks.findLast(block => block.kind === 'tool' && block.shell !== undefined && block.status === 'running');
+         // omo echoes the `bash` request id; an omo that does not is matched to the latest running command.
+         const id = str(event.id);
+         const running = (block: Block): boolean => block.kind === 'tool' && block.shell !== undefined && block.status === 'running';
+         const shell = (id && t.blocks.findLast(block => running(block) && block.kind === 'tool' && block.shellId === id)) || t.blocks.findLast(running);
          if (shell?.kind === 'tool') shell.output = (shell.output + (str(event.delta) ?? '')).slice(-MAX_OUTPUT);
          return;
       }
@@ -673,8 +707,38 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
             });
          }
          return;
-      case 'extension_error':
-         notice(t, `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`, 'warning');
+      case 'extension_error': {
+         // `error` is the raw message; omo's `notice` is the text meant for a person.
+         const shown = record(event.notice);
+         const title = str(shown.title);
+         const detail = str(shown.detail);
+         notice(
+            t,
+            title || detail ? [title, detail].filter(Boolean).join('\n') : `${str(event.extensionPath) ?? 'extension'}: ${str(event.error) ?? 'error'}`,
+            shown.kind === 'error' ? 'error' : 'warning'
+         );
+         return;
+      }
+      case 'retry_fallback_unavailable': {
+         const reset = num(event.resetAt);
+         notice(
+            t,
+            `${str(event.model) ?? 'The model'} hit a usage limit and has no fallback model: ${str(event.error) ?? 'the request failed.'}${reset ? ` Resets ${new Date(reset).toLocaleString()}.` : ''}`,
+            'error'
+         );
+         return;
+      }
+      case 'transcript_write_failed':
+         notice(t, `The session file did not save a${event.role === 'assistant' ? 'n' : ''} ${str(event.role) ?? 'message'} message, so a reloaded session will not have it: ${str(event.errorMessage) ?? 'unknown error.'}`, 'error');
+         return;
+      case 'session_recovered':
+         notice(t, str(event.notice) ?? `The session file's last record was incomplete and was set aside${str(event.backupPath) ? ` in ${event.backupPath}` : ''}.`, 'warning');
+         return;
+      case 'provider_wait':
+         t.providerWait = num(event.silentSince);
+         return;
+      case 'question_resolved':
+         t.dialogs = t.dialogs.filter(dialog => dialog.id !== str(event.id));
          return;
       case 'compaction_start':
       case 'auto_compaction_start':
@@ -698,6 +762,7 @@ export function applyEvent(t: Transcript, event: RpcEvent, now: number): void {
       case 'agent_settled':
          t.working = false;
          t.aborting = false;
+         t.providerWait = undefined;
          settleOpenWork(t);
          closeTurn(t, now);
          return;
@@ -742,8 +807,10 @@ export function loadMessages(t: Transcript, data: unknown): void {
                t.blocks.push(tool);
             }
          }
-         if (reply.parts.length === 0) t.blocks.splice(t.blocks.indexOf(reply), 1);
-         else if (message.stopReason === 'aborted') reply.interrupted = true;
+         if (message.stopReason === 'error') reply.error = str(message.errorMessage) ?? 'The request failed.';
+         else if (message.stopReason === 'aborted' && reply.parts.length) reply.interrupted = true;
+         if (reply.parts.length === 0 && reply.error === undefined) t.blocks.splice(t.blocks.indexOf(reply), 1);
+         showDiagnostics(t, message);
       } else if (message.role === 'toolResult') {
          const tool = findTool(t, str(message.toolCallId) ?? '');
          if (!tool) continue;
@@ -758,6 +825,16 @@ export function loadMessages(t: Transcript, data: unknown): void {
          const shell = shellBlock(str(message.command) ?? '', message.excludeFromContext === true, timestamp(message.timestamp) ?? 0);
          finishShell(shell, message);
          t.blocks.push(shell);
+      } else if (message.role === 'compactionSummary' || message.role === 'branchSummary') {
+         const before = compactCount(message.tokensBefore);
+         const lines = (str(message.summary) ?? '').trim().split('\n');
+         t.blocks.push({
+            kind: 'notice',
+            id: freshId('n'),
+            tone: 'info',
+            text: message.role === 'compactionSummary' ? `Context compacted${before ? ` from ${before} tokens` : ''}.` : 'Summary of the branch left behind.',
+            ...(lines.some(Boolean) ? { detail: { head: 'Summary', lines } } : {}),
+         });
       } else if (message.customType === TASK_WAKE_MESSAGE) {
          applyTaskCompletions(t, message);
       } else if (message.role === 'custom') {
@@ -768,7 +845,8 @@ export function loadMessages(t: Transcript, data: unknown): void {
 
 /** A running `!command` block; its output streams in through `bash_execution_update`. */
 export function shellBlock(command: string, hidden: boolean, now: number): Extract<Block, { kind: 'tool' }> {
-   return { kind: 'tool', id: freshId('sh'), name: 'bash', args: { command }, status: 'running', output: '', at: now, shell: hidden ? 'hidden' : 'shared' };
+   const id = freshId('sh');
+   return { kind: 'tool', id, name: 'bash', args: { command }, status: 'running', output: '', at: now, shell: hidden ? 'hidden' : 'shared', shellId: `omo-tsp-${id}` };
 }
 
 /** Settles a `!command` block from omo's `BashResult` (the `bash` response, or a persisted `bashExecution`). */

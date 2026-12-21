@@ -118,3 +118,13 @@ export const HOTKEYS = [
    'Ctrl+C: interrupt, else clear the draft, else quit',
    'Ctrl+D (empty draft), /exit: quit',
 ].join('\n');
+
+/**
+ * The command list after an omo event: `commands_changed` carries the new list, `loaded_surfaces_changed` means
+ * extensions or skills changed and the list must be read again (undefined), anything else keeps `cached`.
+ */
+export function commandsAfter(event: { readonly type: string } & Record<string, unknown>, cached: unknown): unknown {
+   if (event.type === 'commands_changed') return Array.isArray(event.commands) ? { commands: event.commands } : undefined;
+   if (event.type === 'loaded_surfaces_changed') return undefined;
+   return cached;
+}

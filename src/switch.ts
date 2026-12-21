@@ -10,6 +10,23 @@ export interface SwitchRpc {
    getState(): Promise<unknown>;
 }
 
+/**
+ * Fast mode from `get_state.fastMode`; an omo whose state lacks it is asked through `get_fast_mode` without waiting,
+ * so a session loads even when that request never settles. `changed` redraws once the answer arrives.
+ */
+export function loadFastMode(t: Transcript, state: { fastMode?: unknown }, rpc: { getFastMode(): Promise<unknown> }, changed: () => void): void {
+   t.fastMode = typeof state.fastMode === 'boolean' ? state.fastMode : undefined;
+   if (t.fastMode !== undefined) return;
+   rpc.getFastMode()
+      .then(reply => {
+         const enabled = (reply as { enabled?: unknown } | undefined)?.enabled;
+         if (typeof enabled !== 'boolean') return;
+         t.fastMode = enabled;
+         changed();
+      })
+      .catch(() => {});
+}
+
 /** Reads omo's model and thinking level back; a failed read leaves the transcript as it is. */
 export async function resyncModel(t: Transcript, rpc: SwitchRpc): Promise<void> {
    const state = (await rpc.getState().catch(() => undefined)) as { model?: unknown; thinkingLevel?: unknown; fastMode?: unknown } | undefined;

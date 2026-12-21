@@ -3,7 +3,7 @@ import { Tree, type Node } from '@stencil-hq/tern';
 import { DONE_REF, fleetItems, trayAction, type TrayHost, type TrayState } from '../src/fleet.ts';
 import type { RpcEvent } from '../src/rpc.ts';
 import { changesStats, debounced } from '../src/stats.ts';
-import { modelChangeCancelled, resyncModel, switchModel, switchThinking, type SwitchRpc } from '../src/switch.ts';
+import { loadFastMode, modelChangeCancelled, resyncModel, switchModel, switchThinking, type SwitchRpc } from '../src/switch.ts';
 import { applyEvent, applySessionStats, applyUiRequest, emptyTranscript, type Transcript } from '../src/transcript.ts';
 import { view, type ViewState } from '../src/view.ts';
 
@@ -203,6 +203,23 @@ describe('#6 quick additions', () => {
       applyEvent(t, ev({ type: 'question_resolved', id: 'gone', outcome: 'cancelled' }), 0);
       expect(t.dialogs).toEqual([]);
       expect(notices(t)).toEqual(['The question "Pick a DB" timed out without an answer.', 'The question was cancelled without an answer.']);
+   });
+
+   test('a session loads without waiting on get_fast_mode', async () => {
+      const t = emptyTranscript();
+      let redraws = 0;
+      // An omo that never answers get_fast_mode must not hold the load.
+      loadFastMode(t, {}, { getFastMode: () => new Promise(() => {}) }, () => redraws++);
+      expect(t.fastMode).toBeUndefined();
+      loadFastMode(t, { fastMode: true }, { getFastMode: () => Promise.reject(new Error('unused')) }, () => redraws++);
+      expect(t.fastMode).toBe(true);
+      const reply = Promise.resolve({ enabled: true });
+      loadFastMode(t, {}, { getFastMode: () => reply }, () => redraws++);
+      expect(t.fastMode).toBeUndefined();
+      await reply;
+      await Promise.resolve();
+      expect(t.fastMode).toBe(true);
+      expect(redraws).toBe(1);
    });
 
    test('fast mode shows beside the model and follows service_tier_changed', () => {

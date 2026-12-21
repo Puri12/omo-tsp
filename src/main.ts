@@ -34,7 +34,7 @@ import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, widgetCommand, type LocalCommand } from './commands.ts';
 import { TAPE_ID, TRAY_ID, fleetItems, trayAction as applyTrayAction, type TrayState } from './fleet.ts';
 import { changesStats, debounced } from './stats.ts';
-import { modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
+import { loadFastMode, modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
 import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -261,7 +261,7 @@ if (!session) {
       }
       transcript.model = modelRef(state.model);
       transcript.thinking = state.thinkingLevel;
-      transcript.fastMode = typeof state.fastMode === 'boolean' ? state.fastMode : ((await omo.getFastMode().catch(() => undefined)) as { enabled?: boolean } | undefined)?.enabled;
+      loadFastMode(transcript, state, omo, schedule);
       transcript.title = state.sessionName;
       transcript.working = state.isStreaming === true;
       transcript.queue = queuedInputs(state.ordered);

@@ -96,7 +96,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
 - 미착수(2차 리뷰 잔여): tray
-  elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern picker windowing,
+  elapsed age를 매 frame 재전송, Tern picker windowing,
   5.1.169 전체 QA(handoff block 접기는 #20에서 완료)
 
 ### Phase 7 — 3차 리뷰 (이슈 #13~#17)
@@ -120,6 +120,8 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - [x] #20 복원된 세션의 handoff block 접기: omo 5.1.169의 handoff 파서(claude `Ask,[wanted,]For you,Now,Next`·gpt
   `You need,Now,Next` shape, 코드 펜스 안·펜스가 있는 문단과 `audience: 'model'` part 제외)를 옮겨 live `foldHandoffs`와
   같은 answer 텍스트 + `Handoff` 행으로 접음
+- [x] #21 `@` 파일 피커의 `projectFiles`에서 작업 트리에서 지운 추적 파일 제외(`git ls-files --deleted`를 뺌). git이
+  아니거나 실패하면 기존 탐색 폴백
 
 ## 남은 업무
 

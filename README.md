@@ -106,6 +106,7 @@ change what omo-tsp sends; a full QA on 5.1.169 is still pending.
 | Images and pasted attachments | Supported | Attachment pills, thumbnails, zoomable images, and images a tool returns (a Read of a PNG) in its card | Tern's own file preview drops SVG `<text>`; omo-tsp's cards draw it |
 | Custom extension messages | Supported | omo wake/completion messages update subagent rows; messages omo displays (`display: true`, such as a loop-guard warning) show as notices | Hidden ones are model context and stay hidden, as in omo's TUI |
 | Sessions (`/sessions`, `/resume`, `/new`) | Supported | Saved sessions of this folder in a picker; open one or start a new one | None known |
+| Session title | Supported | The first prompt names a new session once its turn ends (`set_session_name`): the tab title (OSC 2) and the session file carry it; commands and greetings do not name one, `/rename` overrides it, and a resumed or already-named session is left alone | omo's own auto-title never runs over rpc (its extensions write context messages, which omo reads as a resumed session), so the title comes from the prompt text, not from a model |
 | Tern restart resume (OSC 7577) | Supported | Reports the current session as the pane's resume command, updated by a fresh session, `/new`, `/resume` and `--resume`; Tern reopens omo-tsp with `--session <file>` when the session daemon restarts; a user quit clears it | Tern restores after a daemon restart, not when a window reopens on a live daemon |
 | Tern tab status | Supported | Program Status (OSC 7501) and progress (OSC 9;4) reports: working during a turn, blocked on a question, done or error after it | None known |
 | Other omo TUI commands | Supported | omo's rpc mode refuses them as `interactive_only`, so omo-tsp runs each through its rpc equivalent | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`, `/exit`, `/quit`; `/login`, `/settings` and the other terminal-only screens show where to run them |
@@ -231,6 +232,7 @@ OMO_TSP_COMMAND=test/fixtures/fake-omo.ts bun src/main.ts
 | `src/diff.ts` | edit and write summaries |
 | `src/picker.ts` | command, model, thinking and choice pickers |
 | `src/commands.ts` | omo TUI commands run through rpc |
+| `src/title.ts` | the automatic session title taken from the first prompt |
 | `src/files.ts` | project files for `@` and folder entries for Tab |
 | `src/arguments.ts`, `src/completion-host.ts` | plugin argument lists, read in a short-lived Bun process |
 | `src/paste.ts` | pasted image data and attachment handling |

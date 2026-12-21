@@ -29,6 +29,7 @@ import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFiltere
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { listSessions, readTaskLog } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
+import { autoTitle } from './title.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, widgetCommand, type LocalCommand } from './commands.ts';
@@ -144,6 +145,8 @@ if (!session) {
    let exited = false;
    let focused: string | null | undefined;
    let title: string | undefined;
+   /** The name the first prompt earns once its turn ends; omo's own auto-title never runs over rpc. */
+   let pendingTitle: string | undefined;
    let lastTurn: TurnEnd | undefined;
    /** The extension command omo just resolved, and whether it showed anything before its prompt answered. */
    let commandShown: { name: string; answered: boolean } | undefined;
@@ -263,6 +266,7 @@ if (!session) {
       transcript.thinking = state.thinkingLevel;
       loadFastMode(transcript, state, omo, schedule);
       transcript.title = state.sessionName;
+      pendingTitle = undefined;
       transcript.working = state.isStreaming === true;
       transcript.queue = queuedInputs(state.ordered);
       sessionFile = state.sessionFile;
@@ -309,7 +313,19 @@ if (!session) {
             }
          } else {
             applyEvent(transcript, event, Date.now());
-            if (event.type === 'agent_settled') lastTurn = turnEnd(transcript);
+            if (event.type === 'agent_settled') {
+               lastTurn = turnEnd(transcript);
+               const name = pendingTitle;
+               pendingTitle = undefined;
+               if (name && !transcript.title) {
+                  omo.setSessionName(name)
+                     .then(() => {
+                        transcript.title = name;
+                        schedule();
+                     })
+                     .catch(report('Naming the session'));
+               }
+            }
             // Each assistant message moves the context meter and cost mid-turn; a manual /compact settles no turn.
             if (changesStats(event)) {
                statsRpc = omo;
@@ -824,6 +840,7 @@ if (!session) {
 
    const deliver = (trimmed: string, delivery: Parameters<OmoRpc['prompt']>[1], images: Parameters<OmoRpc['prompt']>[2]): void => {
       if (!rpc) return;
+      if (!transcript.title && !pendingTitle) pendingTitle = autoTitle(trimmed);
       rpc.prompt(trimmed, delivery, images)
          .then(() => {
             // An extension command that showed nothing most likely opened a terminal-only screen (`ctx.ui.custom()`),

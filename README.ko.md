@@ -103,6 +103,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | 이미지와 attachment | 지원 | pill, thumbnail, zoomable image, 도구가 돌려준 이미지(PNG Read 등)를 그 카드에 표시 | Tern 자체 파일 미리보기는 SVG `<text>`를 빠뜨림, omo-tsp 카드는 표시 |
 | Custom extension message | 지원 | omo wake/completion은 subagent 행에 반영, omo가 보여 주는 메시지(`display: true`, loop guard 경고 등)는 notice로 표시 | 숨겨진 메시지는 model context라 omo TUI처럼 표시하지 않음 |
 | 세션 (`/sessions`, `/resume`, `/new`) | 지원 | 이 폴더의 저장된 세션을 picker로 열거나 새 세션 시작 | 알려진 문제 없음 |
+| 세션 제목 | 지원 | 첫 prompt가 끝난 턴에 새 세션의 이름을 붙임(`set_session_name`): 탭 제목(OSC 2)과 세션 파일에 남음. 명령과 인사말은 이름을 만들지 않고 `/rename`이 덮어쓰며, 이미 이름이 있는 세션(재개 포함)은 건드리지 않음 | omo 자체 auto-title은 rpc에서 돌지 않음(extension이 쓰는 context message를 omo가 재개 세션으로 읽음). 그래서 제목은 모델이 아니라 prompt 글자에서 만들어짐 |
 | Tern 재시작 resume (OSC 7577) | 지원 | 현재 세션을 pane의 resume 명령으로 보고. 새 세션·`/new`·`/resume`·`--resume`마다 갱신하고, 세션 daemon이 재시작되면 Tern이 `--session <파일>`로 omo-tsp를 다시 엶. 사용자가 종료하면 record를 지움 | Tern은 daemon이 재시작될 때만 복원하며, 살아 있는 daemon의 창을 다시 열 때는 복원하지 않음 |
 | Tern 탭 상태 | 지원 | OSC 7501(작업 상태)과 OSC 9;4(진행 표시)로 턴 중에는 working, 질문 대기 중에는 blocked, 끝나면 done 또는 error 보고 | 알려진 문제 없음 |
 | 그 밖의 omo TUI 명령 | 지원 | omo rpc 모드가 `interactive_only`로 거절하므로 omo-tsp가 대응 rpc로 실행 | `/compact`, `/rename`, `/thinking`, `/session`, `/tree`, `/fork`, `/clone`, `/copy`, `/export`, `/trust`, `/hotkeys`, `/help`, `/exit`, `/quit`; `/login`, `/settings` 등 터미널 전용 화면은 실행할 곳을 안내 |
@@ -205,6 +206,7 @@ bun run typecheck
 | `src/diff.ts` | edit·write 요약과 diff 변환 |
 | `src/picker.ts` | command·model·thinking·choice picker |
 | `src/commands.ts` | rpc로 실행하는 omo TUI 명령 |
+| `src/title.ts` | 첫 prompt에서 만드는 자동 세션 제목 |
 | `src/files.ts` | `@`용 프로젝트 파일 목록과 Tab용 폴더 항목 |
 | `src/arguments.ts`, `src/completion-host.ts` | 짧게 뜨는 Bun 프로세스에서 읽는 플러그인 인자 목록 |
 | `src/paste.ts` | 이미지 paste와 attachment 처리 |

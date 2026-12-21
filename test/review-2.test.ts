@@ -263,6 +263,28 @@ describe('#7 the done card', () => {
       expect(shown).toEqual(['st_b']);
    });
 
+   test('a finished job keeps its own card, Output and peek beside the done card', () => {
+      const t = emptyTranscript();
+      agentsDone(t);
+      applyEvent(t, jobWidget, 1000);
+      applyEvent(t, ev({ type: 'extension_event', name: 'job_widget_state', data: { v: 1, jobs: [{ id: 'bash_1', kind: 'bash', state: 'done', updatedAtMs: 3000, view: { title: 'Dev server' } }] } }), 3000);
+      const tray = trayState();
+      const dock = render(t, { tray }).dock;
+      expect(dock).toContain('"item":"done","ref":"done","status":"done","count":2');
+      expect(dock).toContain('"item":"job","ref":"bash_1","status":"done"');
+      expect(dock).toContain('tray.thread=bash_1');
+      // Opening the finished job, as showFleetItem does, renders its closer look with the output.
+      const host: TrayHost = { tray, transcript: t, show: ref => (tray.peek = ref), stop: () => {}, openAgents: () => {} };
+      trayAction(host, 'tray.thread=bash_1', undefined);
+      const peeked = render(t, { tray }).dock;
+      expect(peeked).toContain('"peek":"bash_1"');
+      expect(peeked).toContain('"role":"omp.tray.out"');
+      expect(peeked).toContain('[vite] page reload src/main.ts');
+      // Dismissing the done card leaves the finished job.
+      trayAction(host, 'tray.dismiss', DONE_REF);
+      expect([...tray.dismissed]).toEqual(['st_a', 'st_b']);
+   });
+
    test('dismissing the done card dismisses every finished item', () => {
       const t = emptyTranscript();
       agentsDone(t);

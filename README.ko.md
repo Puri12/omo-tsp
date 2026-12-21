@@ -90,7 +90,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 | Subagent | 지원 | background·foreground·`tasks: [...]` batch 모두 child마다 row, 모델·실시간 진행(background는 task log에서)·도구·토큰·시간·결과 표시, `task_send`·`task_output`·`task_cancel` 카드는 대상 subagent를 표시하고 그 row 상태를 갱신 | 알려진 문제 없음 |
 | 질문과 dialog | 지원 | select, confirm, input, editor와 구조화 `question`을 composer에서 표시(`grant_select`, `question` capability 광고). 그릴 수 없는 질문 창도 내용을 보여주고 사용자가 닫을 때까지 기다림(대신 답하지 않음). 시간 초과·취소된 질문은 notice를 남김 | 질문의 자유 텍스트 comment는 받지 않음 |
 | 백그라운드 작업 | 지원 | `background_set`과 `job_widget_state`를 `omp.hud.jobs` 줄과 tray 카드로 접음. job 카드의 Output 버튼으로 여는 peek에 widget(stage, meter, spark/bars, stat, grid, text)과 출력(`omp.tray.out`) 표시. eval 셀은 `eval_cells.stop`으로 중단 | 셸 작업 하나만 멈추는 omo RPC 명령은 없음 |
-| Subagent tray와 Work Tape | 지원 | 실행 중·실패·중단된 subagent·job의 `omp.tray` 카드(peek·open·stop·dismiss), 완료된 항목은 `done` 카드 하나로 묶고 peek에서 각각 열기. `/agents`, 레인과 span이 있는 Work Tape overlay | `tray.retry`에 대응하는 omo 명령 없음(실패 레인의 Retry는 그 사실을 알림) |
+| Subagent tray와 Work Tape | 지원 | 실행 중·실패·중단된 subagent·job의 `omp.tray` 카드(peek·open·stop·dismiss), 완료된 subagent는 `done` 카드 하나로 묶고 peek에서 각각 열기(완료된 job은 Output이 있는 개별 카드 유지). `/agents`, 레인과 span이 있는 Work Tape overlay | `tray.retry`에 대응하는 omo 명령 없음(실패 레인의 Retry는 그 사실을 알림) |
 | 복구 diagnostic | 지원 | long-context, resume fallback, session continuity diagnostic을 omo TUI와 같은 notice로 표시 | 그 밖의 diagnostic 종류는 숨김 |
 | Tern retention | 지원 | 완료된 최상위 block을 settle하고 표시 내용이 바뀔 때까지 node를 캐시 | Tern이 오래된 settled block을 budget에 따라 버릴 수 있음 |
 | 모델과 thinking level | 지원 | 모델 picker의 thinking slider가 선택한 모델의 `supportedThinkingLevels`를 따름. omo가 거절한 전환이나 취소된 held 전환(`model_change_cancelled`)은 실제 상태로 되돌림. fast mode를 모델 옆에 표시 | fallback chain은 notice로 표시, 전체 실패 목록은 접힌 section |

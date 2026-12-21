@@ -45,7 +45,7 @@ export interface FleetItem {
    widget?: Pick<BackgroundJob, 'stage' | 'blocks' | 'lines'>;
 }
 
-/** The ref of the one tray card that stands for every finished item. */
+/** The ref of the one tray card that stands for every finished subagent. */
 export const DONE_REF = 'done';
 
 /** The action a tray or Tape button names: Tern splits `act=value` into `act` and `value`; older callers pass both in `act`. */
@@ -251,18 +251,24 @@ function peek(item: FleetItem, now: number): Node {
    ]);
 }
 
+/** Finished subagents, which Tern's done card stands for; a finished job keeps its own card, so its output stays reachable. */
+const finishedAgent = (item: FleetItem): boolean => item.item === 'agent' && item.status === 'done';
+
 /**
- * omp's tray: a card per running, failed or stopped item over the composer, and one done card for every finished
- * item; hidden while there are none, quiet while nothing is live.
+ * omp's tray: a card per item over the composer, finished subagents grouped into one done card; hidden while there
+ * are none, quiet while nothing is live.
  */
 export function trayNode(t: Transcript, items: FleetItem[], tray: TrayState, now: number): Node {
-   const done = items.filter(item => item.status === 'done');
-   const open = items.filter(item => item.status !== 'done');
+   const done = items.filter(finishedAgent);
+   const open = items.filter(item => !finishedAgent(item));
    const peeked = open.find(item => item.ref === tray.peek);
    const peekDone = tray.peek === DONE_REF && done.length > 0;
    const cards = open.map(item => card(item, now));
-   // The done card sits where the done items ranked: after the running ones, before the stopped.
-   if (done.length) cards.splice(open.filter(item => item.status !== 'stopped').length, 0, doneCard(done, now));
+   // The done card sits where the finished agents ranked: after the running and failed, before finished jobs and the stopped.
+   if (done.length) {
+      const at = open.findIndex(item => item.status === 'done' || item.status === 'stopped');
+      cards.splice(at < 0 ? cards.length : at, 0, doneCard(done, now));
+   }
    return node(
       'col',
       {
@@ -313,7 +319,7 @@ export function trayAction(host: TrayHost, act: string, value: unknown): void {
          host.stop(ref);
          return;
       case 'tray.dismiss': {
-         const settled = ref === DONE_REF ? all().filter(item => item.status === 'done') : all().filter(item => item.ref === ref && item.status !== 'running');
+         const settled = ref === DONE_REF ? all().filter(finishedAgent) : all().filter(item => item.ref === ref && item.status !== 'running');
          for (const item of settled) tray.dismissed.add(item.ref);
          if (tray.peek === ref) tray.peek = undefined;
          return;

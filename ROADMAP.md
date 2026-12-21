@@ -88,8 +88,8 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - [x] #6 `skill_invocation` notice, `message_end.handoffs`를 접힌 `Handoff` 행으로, `question_resolved`의
   `timed_out`·`cancelled` notice, fast mode(`get_state.fastMode`·`get_fast_mode`·`service_tier_changed`) 표시,
   `/exit`·`/quit` 명령 picker 제안
-- [x] #7 완료된 subagent/job을 Tern `done` 카드(`count`) 하나로 묶고 peek의 `omp.tray.done.item`으로 각각 열기.
-  dismiss는 완료 항목 전체, 실패·중단은 개별 카드 유지
+- [x] #7 완료된 subagent를 Tern `done` 카드(`count`) 하나로 묶고 peek의 `omp.tray.done.item`으로 각각 열기.
+  dismiss는 완료된 subagent 전체. 완료된 job은 출력이 보이도록 Output·peek이 있는 개별 카드, 실패·중단도 개별 카드 유지
 - [x] #8 Work Tape `tray.retry`: 실패한 항목이면 omo에 재시도 명령이 없다는 warning notice(rpc.md에 retry·재실행,
   `kill_bash`·`bash_output` 없음 확인)
 - 미착수(2차 리뷰 잔여): `session_replaced` 처리, `followTaskLogs`가 매번 task log 전체를 다시 읽음, tray

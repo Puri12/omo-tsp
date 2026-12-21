@@ -362,9 +362,19 @@ function thoughtNode(part: Extract<Reply['parts'][number], { type: 'thought' }>,
    );
 }
 
+/** A folded handoff block: a muted `Handoff` row naming now and next, opening to the block as written. */
+function handoffNode(part: Extract<Reply['parts'][number], { type: 'handoff' }>, key: string): Node {
+   const head = ['Handoff', part.now && `now: ${part.now}`, part.next && `next: ${part.next}`].filter(Boolean).join(' · ');
+   return node('section', { key, role: 'omp.handoff', head, tone: 'muted', collapsible: true, collapsed: true }, [node('md', { key: 'block', text: part.block })]);
+}
+
 function replyNode(block: Reply, now: number): Node {
    const children = block.parts.map((part, i) =>
-      part.type === 'thought' ? thoughtNode(part, `p${i}`, now) : node('md', { key: `p${i}`, text: part.text, stream: part.live })
+      part.type === 'thought'
+         ? thoughtNode(part, `p${i}`, now)
+         : part.type === 'handoff'
+           ? handoffNode(part, `p${i}`)
+           : node('md', { key: `p${i}`, text: part.text, stream: part.live })
    );
    if (block.error)
       children.push(node('text', { key: 'err', role: 'omp.error.message', spans: [{ t: block.error, s: 'error' }], wrap: 'word' }));
@@ -578,6 +588,7 @@ function composerBar(t: Transcript): Node {
       ? node('row', { key: 'model', role: 'omp.composer.model', composerPart: 'model', align: 'center', gap: 'xs', title: 'Switch model  Ctrl+L', actions: { click: MODEL_CHIP_ACTION } }, [
            t.thinking ? node('effort', { key: 'effort', level: t.thinking, role: 'omp.composer.model.effort', title: `Thinking effort: ${t.thinking}` }) : node('icon', { key: 'icon', name: 'model' }),
            node('text', { key: 'name', text: t.model.name ?? t.model.id, wrap: 'none' }),
+           ...(t.fastMode ? [node('text', { key: 'fast', role: 'omp.composer.model.fast', spans: [{ t: 'fast', s: 'muted' }], wrap: 'none', title: 'Fast mode: priority service tier' })] : []),
            node('icon', { key: 'chev', name: 'chev' }),
         ])
       : null;

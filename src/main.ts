@@ -32,7 +32,9 @@ import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, widgetCommand, type LocalCommand } from './commands.ts';
-import { TAPE_ID, TRAY_ID, fleetAction, fleetItems, type TrayState } from './fleet.ts';
+import { TAPE_ID, TRAY_ID, fleetItems, trayAction as applyTrayAction, type TrayState } from './fleet.ts';
+import { changesStats, debounced } from './stats.ts';
+import { modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
 import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
@@ -132,7 +134,6 @@ if (!session) {
    const history: string[] = [];
    const undo = new Map<string, Editable[]>();
    let picker: Picker | undefined;
-   let pickedThinking: string | undefined;
    /** The queued input the composer is editing, with the draft it set aside. */
    let editingQueued: { id: string; mode: 'steer' | 'followUp'; aside: string } | undefined;
    let commandPickerDismissed = false;
@@ -223,13 +224,19 @@ if (!session) {
       }
    });
 
-   const refreshStats = (omo: OmoRpc): void => {
-      omo.getSessionStats()
-         .then(stats => {
-            applySessionStats(transcript, stats);
+   let statsRpc: OmoRpc | undefined;
+   const stats = debounced(() =>
+      statsRpc
+         ?.getSessionStats()
+         .then(data => {
+            applySessionStats(transcript, data);
             schedule();
          })
-         .catch(report('Reading session stats'));
+         .catch(report('Reading session stats'))
+   );
+   const refreshStats = (omo: OmoRpc): void => {
+      statsRpc = omo;
+      stats.now();
    };
 
    /** Draws omo's current session; `replace` starts from an empty transcript, keeping extension status chips. */
@@ -240,6 +247,7 @@ if (!session) {
          sessionName?: string;
          sessionFile?: string;
          isStreaming?: boolean;
+         fastMode?: boolean;
          ordered?: unknown;
          pendingDialogs?: unknown;
          pendingQuestions?: unknown;
@@ -253,6 +261,7 @@ if (!session) {
       }
       transcript.model = modelRef(state.model);
       transcript.thinking = state.thinkingLevel;
+      transcript.fastMode = typeof state.fastMode === 'boolean' ? state.fastMode : ((await omo.getFastMode().catch(() => undefined)) as { enabled?: boolean } | undefined)?.enabled;
       transcript.title = state.sessionName;
       transcript.working = state.isStreaming === true;
       transcript.queue = queuedInputs(state.ordered);
@@ -300,10 +309,17 @@ if (!session) {
             }
          } else {
             applyEvent(transcript, event, Date.now());
-            if (event.type === 'agent_settled') {
-               lastTurn = turnEnd(transcript);
-               refreshStats(omo);
-            } else if (event.type === 'compaction_end') refreshStats(omo); // a manual /compact settles no turn
+            if (event.type === 'agent_settled') lastTurn = turnEnd(transcript);
+            // Each assistant message moves the context meter and cost mid-turn; a manual /compact settles no turn.
+            if (changesStats(event)) {
+               statsRpc = omo;
+               if (event.type === 'message_end') stats.request();
+               else stats.now();
+            }
+            if (event.type === 'model_change_cancelled') {
+               modelChangeCancelled(transcript, event);
+               resyncModel(transcript, omo).finally(schedule);
+            }
          }
          schedule();
       };
@@ -402,7 +418,6 @@ if (!session) {
       if (!rpc || exited) return;
       const [models, levels] = await Promise.all([rpc.getAvailableModels(), rpc.getThinkingLevels()]);
       picker = modelPicker(models, transcript.model, levels, transcript.thinking);
-      pickedThinking = undefined;
       schedule();
    };
 
@@ -545,22 +560,13 @@ if (!session) {
             if (picker?.kind === 'command') commandPickerDismissed = true;
             picker = undefined;
             return;
-         case 'model': {
+         case 'model':
             picker = undefined;
-            transcript.model = outcome.model;
             // omo restores the model's own thinking level on a switch, so a level picked alongside goes back on after.
-            const level = pickedThinking;
-            pickedThinking = undefined;
-            rpc
-               ?.setModel(outcome.model.provider, outcome.model.id)
-               .then(() => (level ? rpc?.setThinkingLevel(level) : undefined))
-               .catch(report('Switching the model'));
+            if (rpc) switchModel(transcript, rpc, outcome.model, outcome.level).finally(schedule);
             return;
-         }
          case 'thinking':
-            transcript.thinking = outcome.level;
-            pickedThinking = outcome.level;
-            rpc?.setThinkingLevel(outcome.level).catch(report('Changing the thinking level'));
+            if (rpc) switchThinking(transcript, rpc, outcome.level).finally(schedule);
             return;
          case 'command': {
             const token = picker?.kind === 'command' ? picker.token : commandToken(draft.text, draft.cursor);
@@ -930,39 +936,8 @@ if (!session) {
       else notice(transcript, `omo has no command to stop one background shell (${ref}) from here; /stop all stops every background job, or ask omo to kill it.`, 'warning');
    };
 
-   /**
-    * A tray or Tape action: `act` on the tray or tape node with the item's ref as `value`, or `act=ref` from a
-    * card's own button.
-    */
-   const trayAction = (act: string, value: unknown): void => {
-      const { name, ref } = fleetAction(act, value);
-      switch (name) {
-         case 'tray.peek':
-            tray.peek = ref || undefined;
-            return;
-         case 'tray.open':
-         case 'tray.thread':
-            tray.tape = false;
-            showFleetItem(ref);
-            return;
-         case 'tray.stop':
-         case 'tray.kill':
-            stopFleetItem(ref);
-            return;
-         case 'tray.dismiss': {
-            const item = fleetItems(transcript, new Set()).find(i => i.ref === ref);
-            if (item && item.status !== 'running') tray.dismissed.add(ref);
-            if (tray.peek === ref) tray.peek = undefined;
-            return;
-         }
-         case 'fleet.tape':
-            tray.tape = ref === 'on';
-            return;
-         case 'agents.open':
-            openAgents();
-            return;
-      }
-   };
+   const trayAction = (act: string, value: unknown): void =>
+      applyTrayAction({ tray, transcript, show: showFleetItem, stop: stopFleetItem, openAgents }, act, value);
 
    /** Tern rejected something omo-tsp sent: shown once per distinct message, so a rejected op is not invisible. */
    const rejected = (message: string): void => {
@@ -1089,6 +1064,7 @@ if (!session) {
    }
 
    clearTimeout(timer);
+   stats.cancel();
    clearInterval(taskLogTimer);
    process.stdout.write(DISABLE_PASTE_EVENTS + CLEAR_STATUS);
    rpc?.dispose();

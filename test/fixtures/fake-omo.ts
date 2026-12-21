@@ -175,7 +175,28 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
       emit({
          type: 'extension_event',
          name: 'job_widget_state',
-         data: { v: 1, jobs: [{ id: 'bash_1', kind: 'bash', state: 'live', updatedAtMs: started, view: { title: 'Dev server', headline: { text: '3', label: 'reloads' } } }] },
+         data: {
+            v: 1,
+            jobs: [
+               {
+                  id: 'bash_1',
+                  kind: 'bash',
+                  state: 'live',
+                  updatedAtMs: started,
+                  view: {
+                     title: 'Dev server',
+                     headline: { text: '3', label: 'reloads' },
+                     stage: 'watching src/',
+                     blocks: [
+                        { kind: 'meter', label: 'build', value: 0.6, text: '6 / 10' },
+                        { kind: 'spark', label: 'reload ms', values: [120, 80, 95, 60] },
+                        { kind: 'stat', label: 'errors', text: '0' },
+                     ],
+                     lines: ['[vite] page reload src/main.ts', '[vite] hmr update /src/app.css'],
+                  },
+               },
+            ],
+         },
       });
       await pause(900);
       emit({ type: 'background_set', items: [{ kind: 'eval_cell', id: 'cell_1', description: 'Read inputs', startedAtMs: started - 1000 }] });

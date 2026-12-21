@@ -198,6 +198,11 @@ export class OmoRpc {
       return Array.isArray(levels) ? levels.filter((level): level is string => typeof level === 'string') : [];
    }
 
+   /** Fast mode (`{ enabled, serviceTier }`): requests at the priority service tier. */
+   getFastMode(): Promise<unknown> {
+      return this.#request({ type: 'get_fast_mode' });
+   }
+
    setThinkingLevel(level: string): Promise<unknown> {
       return this.#request({ type: 'set_thinking_level', level });
    }

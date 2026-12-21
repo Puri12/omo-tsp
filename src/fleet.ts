@@ -5,7 +5,7 @@
  */
 import { node, type Node } from '@stencil-hq/tern';
 import { compact } from './format.ts';
-import type { AgentRun, Block, Transcript } from './transcript.ts';
+import { notice, type AgentRun, type BackgroundJob, type Block, type Transcript } from './transcript.ts';
 
 export interface TrayState {
    /** Settled cards the person dismissed, by ref. */
@@ -41,7 +41,12 @@ export interface FleetItem {
    /** The transcript block that started it, for Open. */
    blockId?: string;
    job?: 'bash' | 'eval';
+   /** A job's widget: its stage, blocks and output lines. */
+   widget?: Pick<BackgroundJob, 'stage' | 'blocks' | 'lines'>;
 }
+
+/** The ref of the one tray card that stands for every finished item. */
+export const DONE_REF = 'done';
 
 /** The action a tray or Tape button names: Tern splits `act=value` into `act` and `value`; older callers pass both in `act`. */
 export function fleetAction(act: string, value: unknown): { name: string; ref: string } {
@@ -96,6 +101,7 @@ export function fleetItems(t: Transcript, dismissed: Set<string>): FleetItem[] {
          ...(job.endedAt ? { end: job.endedAt } : {}),
          task: job.title,
          job: job.kind,
+         ...(job.stage || job.blocks || job.lines ? { widget: { stage: job.stage, blocks: job.blocks, lines: job.lines } } : {}),
       })
    );
    // A task id is one card: a replayed or restored run with the same id replaces the older one (newest start wins).
@@ -138,8 +144,94 @@ function card(item: FleetItem, now: number): Node {
       ...(item.why ? [node('text', { key: 'why', role: 'omp.tray.why', text: item.why, wrap: 'none' })] : []),
       node('row', { key: 'acts', role: 'omp.tray.acts', gap: 'xs' }, [
          ...(item.blockId ? [node('button', { key: 'thread', text: live ? 'Log' : 'Result', variant: 'quiet', actions: { click: `tray.thread=${item.ref}` } })] : []),
+         ...(item.item === 'job' ? [node('button', { key: 'thread', text: 'Output', variant: 'quiet', actions: { click: `tray.thread=${item.ref}` } })] : []),
          ...(live ? [node('button', { key: 'kill', text: item.item === 'agent' ? 'Stop' : 'Cancel', variant: 'quiet', actions: { click: `tray.kill=${item.ref}` } })] : []),
       ]),
+   ]);
+}
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : typeof value === 'number' ? String(value) : undefined);
+
+/** A chart series from a spark or bars block: `values` of numbers or `{ value, label }`. */
+function series(block: Record<string, unknown>): { value: number; label?: string }[] {
+   const values = Array.isArray(block.values) ? block.values : Array.isArray(block.points) ? block.points : [];
+   return values.flatMap(v => {
+      if (typeof v === 'number') return [{ value: v }];
+      const entry = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+      return typeof entry.value === 'number' ? [{ value: entry.value, ...(text(entry.label) ? { label: text(entry.label) } : {}) }] : [];
+   });
+}
+
+/** One job widget block as a Tern node; a block without what its kind needs draws as its label and text. */
+function jobBlock(block: Record<string, unknown>, key: string): Node | undefined {
+   const label = text(block.label);
+   const value = text(block.text) ?? text(block.value);
+   if (block.kind === 'meter' && typeof block.value === 'number')
+      return node('meter', { key, role: 'omp.tray.meter', style: 'bar', value: Math.max(0, Math.min(1, block.value)), ...(label ? { title: label } : {}), ...(text(block.text) ? { label: text(block.text) } : {}) });
+   if ((block.kind === 'spark' || block.kind === 'bars') && series(block).length)
+      return node('chart', { key, role: block.kind === 'spark' ? 'omp.hud.spark' : 'omp.tray.bars', kind: block.kind, series: series(block), ...(label ? { title: label } : {}) });
+   if (block.kind === 'grid' && Array.isArray(block.cells))
+      return node('col', { key, role: 'omp.tray.grid' }, block.cells.flatMap((cell, i) => {
+         const c = typeof cell === 'object' && cell !== null ? (cell as Record<string, unknown>) : {};
+         const line = [text(c.label), text(c.text) ?? text(c.value)].filter(Boolean).join(' ');
+         return line ? [node('text', { key: `g${i}`, text: line, wrap: 'none' })] : [];
+      }));
+   const line = [label, value].filter(Boolean).join(' ');
+   return line ? node('text', { key, role: block.kind === 'stat' ? 'omp.tray.stat' : 'omp.tray.text', text: line, wrap: 'word' }) : undefined;
+}
+
+/** A job's widget in its closer look: the stage, the blocks, then its output as `omp.tray.out`. */
+function jobWidget(item: FleetItem): Node[] {
+   const widget = item.widget;
+   if (!widget) return [];
+   const blocks = (widget.blocks ?? []).flatMap((block, i) => jobBlock(block, `b${i}`) ?? []);
+   return [
+      ...(widget.stage ? [node('text', { key: 'stage', role: 'omp.tray.stage', text: widget.stage, wrap: 'none' })] : []),
+      ...(blocks.length ? [node('col', { key: 'widget', role: 'omp.tray.widget', gap: 'xs' }, blocks)] : []),
+      ...(widget.lines?.length ? [node('ansi', { key: 'out', role: 'omp.tray.out', follow: true, text: widget.lines.join('\n') })] : []),
+   ];
+}
+
+/** The done card's closer look: one row per finished item, each opening it. */
+function donePeek(done: FleetItem[], now: number): Node {
+   return node('col', { key: 'peek', role: 'omp.tray.peek', ref: DONE_REF, gap: 'xs' }, [
+      node('row', { key: 'head', role: 'omp.tray.peek.head', gap: 'sm', align: 'center' }, [
+         node('row', { key: 'dot', role: 'omp.tray.dot', tone: TONE.done }),
+         node('text', { key: 'name', role: 'omp.tray.name', text: 'Done', wrap: 'none' }),
+         node('text', { key: 'meta', role: 'omp.tray.peek.meta', text: `${done.length} finished`, wrap: 'none' }),
+      ]),
+      node(
+         'col',
+         { key: 'done', role: 'omp.tray.done' },
+         done.map(item =>
+            node('row', { key: `d-${item.ref}`, role: 'omp.tray.done.item', ref: item.ref, status: item.status, gap: 'xs', align: 'center', actions: { click: `tray.open=${item.ref}` } }, [
+               node('row', { key: 'dot', role: 'omp.tray.dot', tone: TONE[item.status] }),
+               node('text', { key: 'name', role: 'omp.tray.name', text: item.name, wrap: 'none' }),
+               node('text', { key: 'line', role: 'omp.tray.line', text: item.doing, wrap: 'none' }),
+               node('row', { key: 'meta', role: 'omp.tray.meta', gap: 'xs' }, [
+                  ...(item.model ? [node('text', { key: 'model', text: item.model, wrap: 'none' })] : []),
+                  time(item, now, 'omp.tray.time'),
+               ]),
+            ])
+         )
+      ),
+   ]);
+}
+
+/** The done card: every finished item as one card counting them. */
+function doneCard(done: FleetItem[], now: number): Node {
+   const starts = done.flatMap(item => (item.start === undefined ? [] : [item.start]));
+   const ends = done.flatMap(item => (item.end === undefined ? [] : [item.end]));
+   const span: FleetItem = { ref: DONE_REF, item: 'agent', status: 'done', name: 'Done', doing: '', ...(starts.length ? { start: Math.min(...starts) } : {}), ...(ends.length ? { end: Math.max(...ends) } : {}) };
+   const doing = done.length === 1 ? `${done[0]?.name}: ${done[0]?.doing}` : `${done.length} finished: ${done.map(item => item.name).join(', ')}`;
+   return node('col', { key: `c-${DONE_REF}`, role: 'omp.tray.card', item: 'done', ref: DONE_REF, status: 'done', count: done.length, tone: TONE.done, aria: `${done.length} finished` }, [
+      node('row', { key: 'head', role: 'omp.tray.head', gap: 'xs', align: 'center' }, [
+         node('row', { key: 'dot', role: 'omp.tray.dot', tone: TONE.done }),
+         node('text', { key: 'name', role: 'omp.tray.name', text: 'Done', wrap: 'none' }),
+         node('text', { key: 'id', role: 'omp.tray.id', text: String(done.length), wrap: 'none' }),
+         time(span, now, 'omp.tray.time'),
+      ]),
+      node('text', { key: 'doing', role: 'omp.tray.doing', text: doing, wrap: 'none' }),
    ]);
 }
 
@@ -152,15 +244,25 @@ function peek(item: FleetItem, now: number): Node {
          time(item, now, 'omp.tray.time'),
       ]),
       ...(item.task ? [node('md', { key: 'task', role: 'omp.tray.peek.task', text: item.task })] : []),
+      ...jobWidget(item),
       ...(item.tail
          ? [node('col', { key: 'tail', role: 'omp.tray.tail' }, [node('text', { key: 'ev', role: 'omp.tray.ev', state: SPAN_STATE[item.status], text: item.tail, wrap: 'word' })])]
          : []),
    ]);
 }
 
-/** omp's tray: a card per item over the composer; hidden while there are none, quiet while nothing is live. */
+/**
+ * omp's tray: a card per running, failed or stopped item over the composer, and one done card for every finished
+ * item; hidden while there are none, quiet while nothing is live.
+ */
 export function trayNode(t: Transcript, items: FleetItem[], tray: TrayState, now: number): Node {
-   const peeked = items.find(item => item.ref === tray.peek);
+   const done = items.filter(item => item.status === 'done');
+   const open = items.filter(item => item.status !== 'done');
+   const peeked = open.find(item => item.ref === tray.peek);
+   const peekDone = tray.peek === DONE_REF && done.length > 0;
+   const cards = open.map(item => card(item, now));
+   // The done card sits where the done items ranked: after the running ones, before the stopped.
+   if (done.length) cards.splice(open.filter(item => item.status !== 'stopped').length, 0, doneCard(done, now));
    return node(
       'col',
       {
@@ -170,10 +272,66 @@ export function trayNode(t: Transcript, items: FleetItem[], tray: TrayState, now
          quiet: !items.some(item => item.status === 'running' || item.status === 'failed'),
          focus: tray.focus,
          ...(items.length ? {} : { hidden: true }),
-         ...(peeked ? { peek: peeked.ref } : {}),
+         ...(peeked ? { peek: peeked.ref } : peekDone ? { peek: DONE_REF } : {}),
       },
-      [...items.map(item => card(item, now)), ...(peeked ? [peek(peeked, now)] : [])]
+      [...cards, ...(peeked ? [peek(peeked, now)] : peekDone ? [donePeek(done, now)] : [])]
    );
+}
+
+/** What a tray or Tape action may do beyond the tray state. */
+export interface TrayHost {
+   tray: TrayState;
+   transcript: Transcript;
+   /** Shows an item: a subagent's transcript row, a job's closer look. */
+   show(ref: string): void;
+   stop(ref: string): void;
+   openAgents(): void;
+}
+
+/**
+ * A tray or Tape action: `act` on the tray or tape node with the item's ref as `value`, or `act=ref` from a card's
+ * own button. The done card's ref opens its list instead of an item.
+ */
+export function trayAction(host: TrayHost, act: string, value: unknown): void {
+   const { tray, transcript } = host;
+   const { name, ref } = fleetAction(act, value);
+   const all = (): FleetItem[] => fleetItems(transcript, new Set());
+   switch (name) {
+      case 'tray.peek':
+         tray.peek = ref || undefined;
+         return;
+      case 'tray.open':
+      case 'tray.thread':
+         tray.tape = false;
+         if (ref === DONE_REF) {
+            tray.peek = DONE_REF;
+            tray.focus++;
+         } else host.show(ref);
+         return;
+      case 'tray.stop':
+      case 'tray.kill':
+         host.stop(ref);
+         return;
+      case 'tray.dismiss': {
+         const settled = ref === DONE_REF ? all().filter(item => item.status === 'done') : all().filter(item => item.ref === ref && item.status !== 'running');
+         for (const item of settled) tray.dismissed.add(item.ref);
+         if (tray.peek === ref) tray.peek = undefined;
+         return;
+      }
+      case 'tray.retry': {
+         // omo's rpc has no command to run a finished task or job again (nor to read or kill one shell alone).
+         const item = all().find(i => i.ref === ref);
+         if (item?.status === 'failed')
+            notice(transcript, `omo has no command to retry ${item.name} (${ref}) from here; ask omo to run it again.`, 'warning');
+         return;
+      }
+      case 'fleet.tape':
+         tray.tape = ref === 'on';
+         return;
+      case 'agents.open':
+         host.openAgents();
+         return;
+   }
 }
 
 /** The running background jobs as Tern's job tree under the activity row; undefined when none runs. */

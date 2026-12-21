@@ -544,6 +544,55 @@ describe('loadMessages', () => {
       ]);
    });
 
+   describe('restored handoff blocks', () => {
+      const replyParts = (...content: Record<string, unknown>[]) => {
+         const t = emptyTranscript();
+         loadMessages(t, { messages: [{ role: 'assistant', content }] });
+         const reply = t.blocks[0];
+         return reply?.kind === 'reply' ? reply.parts : [];
+      };
+      const claude = '**Ask:** fix it\n**For you:** It is fixed.\n**Now:** tests pass\n**Next:** push';
+
+      test('folds the claude shape into its answer and a Handoff row', () => {
+         expect(replyParts({ type: 'text', text: `Done.\n\n${claude}\n\nBye.` })).toEqual([
+            { type: 'text', text: 'Done.\n\nIt is fixed.', live: false },
+            { type: 'handoff', block: claude, now: 'tests pass', next: 'push', live: false },
+            { type: 'text', text: 'Bye.', live: false },
+         ]);
+      });
+
+      test('folds the gpt shape, with and without You need', () => {
+         const withNeed = 'Shipped the fix. You need: to restart. Now: idle Next: nothing';
+         expect(replyParts({ type: 'text', text: withNeed })).toEqual([
+            { type: 'text', text: 'Shipped the fix. to restart.', live: false },
+            { type: 'handoff', block: withNeed, now: 'idle', next: 'nothing', live: false },
+         ]);
+         const withoutNeed = 'Shipped the fix. You need: Now: idle Next: nothing';
+         expect(replyParts({ type: 'text', text: withoutNeed })).toEqual([
+            { type: 'text', text: 'Shipped the fix.', live: false },
+            { type: 'handoff', block: withoutNeed, now: 'idle', next: 'nothing', live: false },
+         ]);
+      });
+
+      test('folds each of several handoff blocks', () => {
+         const second = '**Ask:** b\n**For you:** B.\n**Now:** n2\n**Next:** x2';
+         expect(replyParts({ type: 'text', text: `${claude}\n\n${second}` })).toEqual([
+            { type: 'text', text: 'It is fixed.', live: false },
+            { type: 'handoff', block: claude, now: 'tests pass', next: 'push', live: false },
+            { type: 'text', text: 'B.', live: false },
+            { type: 'handoff', block: second, now: 'n2', next: 'x2', live: false },
+         ]);
+      });
+
+      test('leaves fenced, plain and model-only paragraphs as written', () => {
+         const fenced = `\`\`\`\n\n${claude}\n\n\`\`\``;
+         expect(replyParts({ type: 'text', text: fenced })).toEqual([{ type: 'text', text: fenced, live: false }]);
+         const plain = 'Now: we wait.\n\nNext: lunch.';
+         expect(replyParts({ type: 'text', text: plain })).toEqual([{ type: 'text', text: plain, live: false }]);
+         expect(replyParts({ type: 'text', text: claude, audience: 'model' })).toEqual([{ type: 'text', text: claude, live: false }]);
+      });
+   });
+
    test('restores !commands from persisted bashExecution messages', () => {
       const t = emptyTranscript();
       loadMessages(t, {

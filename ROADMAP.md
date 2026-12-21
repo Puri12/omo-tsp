@@ -97,7 +97,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
 - 미착수(2차 리뷰 잔여): tray
   elapsed age를 매 frame 재전송, `projectFiles` 캐시의 삭제된 파일, Tern picker windowing,
-  복원된 세션의 handoff block 접기(omo의 `findHandoffBlocks` helper 필요), 5.1.169 전체 QA
+  5.1.169 전체 QA(handoff block 접기는 #20에서 완료)
 
 ### Phase 7 — 3차 리뷰 (이슈 #13~#17)
 
@@ -117,6 +117,9 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 - [x] #19 복원된 세션의 thought에 원래 소요 시간 표시: `get_messages`의 thinking part `startedAt`·`endedAt`(omo 5.1.169,
   `docs/rpc.md`에는 없음)으로 `Thought for Ns`. 둘 중 하나라도 없으면 기존처럼 `Thought`
+- [x] #20 복원된 세션의 handoff block 접기: omo 5.1.169의 handoff 파서(claude `Ask,[wanted,]For you,Now,Next`·gpt
+  `You need,Now,Next` shape, 코드 펜스 안·펜스가 있는 문단과 `audience: 'model'` part 제외)를 옮겨 live `foldHandoffs`와
+  같은 answer 텍스트 + `Handoff` 행으로 접음
 
 ## 남은 업무
 

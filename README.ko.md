@@ -80,7 +80,7 @@ assistant 답변은 Tern의 네이티브 Markdown renderer를 사용합니다.
 
 | 영역 | 상태 | 현재 동작 | 남은 차이 |
 | --- | --- | --- | --- |
-| Prompt·답변·스트리밍 Markdown | 지원 | 텍스트, 목록, 표, 링크와 code가 실시간 렌더링됨. 답변의 handoff block(`message_end.handoffs`)은 now·next를 보여 주는 접힌 `Handoff` 행으로 바꾸고 answer는 본문으로 유지. 연결을 `set_client_info`로 `interactive_user` role로 선언(omo 5.1.149+)해 사람이 입력한 `prompt`/`steer`/`follow_up`이 user 입력이 되고, omo.js input 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research` 키워드 확장이 omo TUI처럼 발동 | 복원된 세션의 handoff block은 원문 그대로(omo는 자체 helper로만 history를 파싱) |
+| Prompt·답변·스트리밍 Markdown | 지원 | 텍스트, 목록, 표, 링크와 code가 실시간 렌더링됨. 답변의 handoff block(`message_end.handoffs`)은 now·next를 보여 주는 접힌 `Handoff` 행으로 바꾸고 answer는 본문으로 유지. 복원된 세션도 omo 파서 규칙으로 같은 block을 접음. 연결을 `set_client_info`로 `interactive_user` role로 선언(omo 5.1.149+)해 사람이 입력한 `prompt`/`steer`/`follow_up`이 user 입력이 되고, omo.js input 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop`/`ulw-plan`/`ulw-research` 키워드 확장이 omo TUI처럼 발동 | 알려진 것 없음 |
 | Thinking block | 지원 | 실행 중 `Thinking…`, 완료 후 `Thought for Ns` 표시. 복원된 세션의 thought도 원래 duration(`startedAt`/`endedAt`)을 표시 | 알려진 것 없음 |
 | Tool card | 지원 | 상태, timer, target, output과 전용 card 표시 | 알 수 없는 도구는 일반 card로 표시 |
 | `--continue` 후 tool history | 부분 지원 | tool 이름, 인자, output, details와 timing 복원 | 저장 형식에 없는 필드는 복원할 수 없음 |

@@ -36,7 +36,7 @@ import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSom
 import { TAPE_ID, TRAY_ID, fleetItems, trayAction as applyTrayAction, type TrayState } from './fleet.ts';
 import { changesStats, debounced } from './stats.ts';
 import { loadFastMode, modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
-import { currentQuestion, pickChoice, questionAnswers, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
+import { currentQuestion, openComment, pickChoice, questionAnswers, questionResponse, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
    applyEvent,
@@ -159,6 +159,7 @@ if (!session) {
    const dialogField = (): { id: string; field: Editable } | undefined => {
       const dialog = transcript.dialogs[0];
       if (dialog?.method === 'input' || dialog?.method === 'editor') return { id: DIALOG_EDITOR_ID, field: dialog };
+      if (dialog?.method === 'question' && dialog.stage === 'comment') return { id: DIALOG_EDITOR_ID, field: dialog.comment };
       const question = dialog?.method === 'question' ? currentQuestion(dialog) : undefined;
       return question && dialog ? { id: questionInputId(question.id), field: dialog as QuestionDialog } : undefined;
    };
@@ -399,14 +400,21 @@ if (!session) {
    const answerSelect = (dialog: Extract<Dialog, { method: 'select' }>): void =>
       answer(dialog, { id: dialog.id, value: dialog.optionIds?.[dialog.selected] ?? dialog.options[dialog.selected] ?? '' });
 
-   /** Sends what the questions were answered with; omo refuses a reply with no answer, so one waits for an answer. */
-   const answerQuestions = (dialog: QuestionDialog): void => {
-      const answers = questionAnswers(dialog);
-      if (Object.keys(answers).length) answer(dialog, { id: dialog.id, answers });
+   /** Moves on to the optional comment; omo refuses a reply with no answer, so one waits for an answer. */
+   const finishQuestions = (dialog: QuestionDialog): void => {
+      if (Object.keys(questionAnswers(dialog)).length) openComment(dialog);
       else notice(transcript, 'Pick or type an answer first, or press Esc to cancel the question.', 'warning');
    };
 
+   /** The comment step: Enter sends answers and comment; Esc sends the answers already given, without a comment. */
+   const commentKey = (dialog: QuestionDialog, key: Key): void => {
+      if (key.name === 'escape' || (key.ctrl && key.name === 'c')) answer(dialog, { id: dialog.id, answers: questionAnswers(dialog) });
+      else if (key.name === 'enter' && !key.shift && !key.alt) answer(dialog, questionResponse(dialog));
+      else edit(DIALOG_EDITOR_ID, dialog.comment, key);
+   };
+
    const dialogKey = (dialog: Dialog, key: Key): void => {
+      if (dialog.method === 'question' && dialog.stage === 'comment') return commentKey(dialog, key);
       const cancel = (): void => answer(dialog, { id: dialog.id, cancelled: true });
       if (key.name === 'escape' || (key.ctrl && key.name === 'c')) return cancel();
       switch (dialog.method) {
@@ -424,7 +432,7 @@ if (!session) {
             const last = dialog.step >= dialog.questions.length - 1;
             if (key.name === 'tab') setQuestionStep(dialog, dialog.step + (key.shift ? -1 : 1));
             else if (key.name === 'enter' && !key.shift && !key.alt) {
-               if (last) answerQuestions(dialog);
+               if (last) finishQuestions(dialog);
                else setQuestionStep(dialog, dialog.step + 1);
             } else if (!dialog.text && Number.isInteger(digit) && digit >= 1 && digit <= 9 && !key.ctrl && !key.alt) pickChoice(dialog, digit - 1);
             else if (question) edit(questionInputId(question.id), dialog, key);
@@ -1076,11 +1084,11 @@ if (!session) {
             dialog.selected = at;
             answerSelect(dialog);
          }
-      } else if (dialog?.method === 'question' && 'id' in event && event.id === DIALOG_ID) {
+      } else if (dialog?.method === 'question' && dialog.stage !== 'comment' && 'id' in event && event.id === DIALOG_ID) {
          const at = (item: unknown): number => dialog.questions.findIndex(q => q.id === item);
          if (event.ev === 'change' && event.item) setPicked(dialog, event.item, event.value);
          else if (event.ev === 'select') setQuestionStep(dialog, at(event.item));
-         else if (event.ev === 'action' && event.act === 'submit') answerQuestions(dialog);
+         else if (event.ev === 'action' && event.act === 'submit') finishQuestions(dialog);
          else if (event.ev === 'action' && (event.act === 'next' || event.act === 'skip')) setQuestionStep(dialog, at(event.raw.item) + 1);
          else if (event.ev === 'action' && event.act === 'back') setQuestionStep(dialog, at(event.raw.item) - 1);
       } else if (dialog?.method === 'confirm' && event.ev === 'action' && (event.act === 'yes' || event.act === 'no')) {

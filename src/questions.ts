@@ -2,6 +2,7 @@
  * omo's structured `question` request (one or more questions, each with choices, several picks or a typed answer)
  * as the state of Tern's `questions` node, and the `answers` omo takes back.
  */
+import type { Editable } from './draft.ts';
 
 export interface Question {
    id: string;
@@ -25,6 +26,9 @@ export interface QuestionDialog {
    /** The showing question's typed answer, edited in its Other field. */
    text: string;
    cursor: number;
+   /** `comment` once the questions are answered: an optional free-text note goes with the answers. */
+   stage: 'questions' | 'comment';
+   comment: Editable;
 }
 
 export type QuestionAnswers = Record<string, { selected: string[]; text?: string }>;
@@ -48,7 +52,19 @@ export function parseQuestions(raw: unknown): Question[] {
 }
 
 export function questionDialog(id: string, title: string, questions: Question[]): QuestionDialog {
-   return { id, method: 'question', title, questions, step: 0, selected: {}, texts: {}, text: '', cursor: 0 };
+   return { id, method: 'question', title, questions, step: 0, selected: {}, texts: {}, text: '', cursor: 0, stage: 'questions', comment: { text: '', cursor: 0 } };
+}
+
+/** After the last question: the comment field, empty, before the answers are sent. */
+export function openComment(dialog: QuestionDialog): void {
+   dialog.stage = 'comment';
+   dialog.comment = { text: '', cursor: 0 };
+}
+
+/** The reply omo takes: the answers, and the comment when one was written (omo settles it as `comment-submitted`). */
+export function questionResponse(dialog: QuestionDialog): { id: string; answers: QuestionAnswers; comment?: string } {
+   const comment = dialog.comment.text.trim();
+   return { id: dialog.id, answers: questionAnswers(dialog), ...(comment ? { comment } : {}) };
 }
 
 export const currentQuestion = (dialog: QuestionDialog): Question | undefined => dialog.questions[dialog.step];

@@ -103,6 +103,8 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 
 - [x] #13 `session_replaced`(확장의 `newSession`/`switchSession`/`fork`/`clone`, 다른 연결의 교체)를 따라 transcript·제목·
   resume 기록을 다시 읽고 notice를 남김. omo-tsp 자신의 교체 요청 중이거나 이미 그 세션이면 무시. fake omo `replaced` 시나리오
+- [x] #14 구조화 `question`의 자유 텍스트 comment: 마지막 질문 뒤 comment 단계(답 요약 + editor). Enter는
+  `answers`+`comment`(공백뿐이면 생략), Esc·Ctrl+C는 comment 없이 이미 준 답을 전송
 
 ## 남은 업무
 

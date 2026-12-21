@@ -452,7 +452,29 @@ function welcome(version: string | undefined): Node {
    ]);
 }
 
+/** The comment step: what was answered, and a field for a note that goes with it. */
+function commentNode(dialog: QuestionDialog): Node {
+   const shown = shownAnswers(dialog);
+   return node('col', { key: 'dialog', gap: 'sm' }, [
+      node('text', { key: 'head', spans: [{ t: dialog.title || 'omo asks', s: 'strong' }] }),
+      ...dialog.questions.flatMap(q => {
+         const answer = shown[q.id];
+         if (answer === undefined) return [];
+         return [
+            node('text', {
+               key: `a.${q.id}`,
+               spans: [{ t: `${q.header || q.question}: `, s: 'muted' }, { t: Array.isArray(answer) ? answer.join(', ') : answer }],
+               wrap: 'word',
+            }),
+         ];
+      }),
+      node('editor', { key: 'ed', text: dialog.comment.text, cursor: dialog.comment.cursor, maxLines: 6, placeholder: 'Add a comment (optional)…' }),
+      node('text', { key: 'keys', text: 'Enter to send · Esc to skip the comment', tone: 'muted' }),
+   ]);
+}
+
 function questionNode(dialog: QuestionDialog): Node {
+   if (dialog.stage === 'comment') return commentNode(dialog);
    const current = currentQuestion(dialog);
    const several = dialog.questions.length > 1;
    return node(
@@ -471,7 +493,7 @@ function questionNode(dialog: QuestionDialog): Node {
             choices: q.options.map(o => ({ value: o.label, label: o.label, ...(o.description ? { detail: o.description } : {}) })),
          })),
          submit: 'Answer',
-         hint: `1–9 to pick${several ? ' · Tab / Shift+Tab to move' : ''} · or type an answer · Enter to ${several && dialog.step < dialog.questions.length - 1 ? 'go on' : 'answer'} · Esc to cancel`,
+         hint: `1–9 to pick${several ? ' · Tab / Shift+Tab to move' : ''} · or type an answer · Enter to ${several && dialog.step < dialog.questions.length - 1 ? 'go on' : 'continue'} · Esc to cancel`,
       },
       current ? [node('input', { key: `${current.id}.other`, text: dialog.text, cursor: dialog.cursor, placeholder: 'Or type an answer…' })] : []
    );

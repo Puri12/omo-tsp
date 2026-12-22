@@ -29,6 +29,14 @@ test('renders read output, widgets and subagent cost in the native view', () => 
    expect(serialized).toContain('(+$1.27)');
 });
 
+test('a written file counts its lines, not the newline that ends it', () => {
+   const transcript = emptyTranscript();
+   transcript.blocks.push({ kind: 'tool', id: 'write-1', name: 'write', args: { path: 'notes.md', content: 'one\ntwo\n' }, status: 'done', output: '' });
+   const main = JSON.stringify(new Tree('main', view({ transcript, draft: { text: '', cursor: 0, images: [] }, ready: true, now: 0, cwd: '/work', blobOf: () => 'blob' }).main));
+   expect(main).toContain('+2');
+   expect(main).not.toContain('+3');
+});
+
 test('queued messages show above the composer with their mode and a remove action', () => {
    const transcript = emptyTranscript();
    transcript.queue = [

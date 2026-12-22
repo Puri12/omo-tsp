@@ -347,10 +347,15 @@ function applyJobWidgets(t: Transcript, data: Record<string, unknown>, now: numb
    for (const job of data.jobs.map(record)) {
       const id = str(job.id);
       // Task jobs are the subagents the tray already shows from their task calls.
-      if (!id || job.kind !== 'bash' || job.state === 'skipped') continue;
+      if (!id || job.kind !== 'bash') continue;
+      const known = t.jobs.get(id);
+      if (job.state === 'skipped') {
+         // omo gave this widget up and sends no more of it: what it last showed would stay as if it were current.
+         if (known) t.jobs.set(id, { ...known, headline: undefined, stage: undefined, blocks: undefined, lines: undefined });
+         continue;
+      }
       const view = record(job.view);
       const headline = record(view.headline);
-      const known = t.jobs.get(id);
       const done = job.state === 'done';
       const blocks = Array.isArray(view.blocks) ? view.blocks.map(record).filter(block => JOB_BLOCKS.has(str(block.kind) ?? '')) : undefined;
       const lines = Array.isArray(view.lines) ? view.lines.filter((line): line is string => typeof line === 'string') : undefined;

@@ -192,7 +192,7 @@ function toolLook(block: Tool, now: number, cwd: string): ToolLook {
             title: 'Write',
             target: path,
             targetKind: 'path',
-            meta: content ? [`+${content.split('\n').length}`] : undefined,
+            meta: content ? [`+${content.replace(/\n$/, '').split('\n').length}`] : undefined,
             body: content ? [node('code', { key: 'code', text: content, path: str(args.path), preview: { lines: OUTPUT_PREVIEW_LINES } })] : [],
             preview: 'children',
          };

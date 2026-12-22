@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { autoTitle } from '../src/title.ts';
+import { autoTitle, tabTitle } from '../src/title.ts';
+
+test('the tab is never left unnamed: omo, then the pending name, then the session name', () => {
+   expect(tabTitle(undefined, undefined)).toBe('omo');
+   expect(tabTitle(undefined, 'fix the tray')).toBe('omo · fix the tray');
+   expect(tabTitle('renamed', 'fix the tray')).toBe('omo · renamed');
+});
 
 describe('automatic session title from the first prompt', () => {
    test('names the session from the first line, without trailing punctuation or extra spaces', () => {

@@ -324,6 +324,16 @@ omo 5.1.180 / Tern 1.0.1 QA(2026-12-22) 결과:
   직접 넣어 첨부 → 썸네일 → 모델 답까지 확인
 - 확인하지 않음: compaction, 모델 fallback, foreground subagent, subagent 중단, `/fork`·`/tree`·`/clone`, 플러그인 화면, Tern 재시작 resume
 
+### Phase 10 — omo 플러그인과 종료 문제
+
+- [x] omo 플러그인: Tern에서 `omo`를 실행하면 시작 중인 omo 프로세스가 omo-tsp로 바뀜(`src/plugin.ts`, `src/handoff.ts`).
+  저장된 세션은 omo가 남긴 `start.claim`을 풀고 그 세션 파일로 엶
+- [x] omo가 `timeout … zsh -ic …` 같은 대화형 셸을 돌리면 omo-tsp가 `SIGTTIN`으로 멈추고 창이 닫히던 문제: omo를 별도 터미널
+  세션에서 실행
+
+실제 omo 5.1.180·5.1.188과 가짜 모델, Linux QA(2026-12-23): 새 대화, `-c`, `-r`, Tern 밖, `OMO_TSP=0`. 5.1.180에서만 확인: `-p`,
+메시지, 창 닫기·강제 종료 뒤 남는 프로세스 없음. 확인하지 않음: macOS, Windows, 첫 번째로 보고된 종료의 원인(재현되지 않음)
+
 로드맵 완료 시점(2026-12-08) 결과:
 
 - 58개 테스트 통과

@@ -161,6 +161,26 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 로컬 Tern shortcut에서는 `omo --continue`, `omo --resume` 같은 session option이 이 클라이언트로
 연결됩니다. 일반 메시지, `omo update`, `-p`는 원래 omo CLI로 남아 있습니다.
 
+### omo 플러그인으로 쓰기
+
+```sh
+bun install                 # 로컬 경로로 설치하면 의존성이 자동으로 깔리지 않습니다
+omo install /이/폴더/경로
+```
+
+이후 Tern에서 `omo`를 실행하면 omo-tsp가 열립니다. `-c`, `-r`, `--session`, `--model`, `--provider`,
+`--thinking`을 붙여도 같습니다. 메시지, `-p`, `omo update` 같은 나머지 실행과 Tern 밖에서의 실행은 원래 omo로
+남습니다. `OMO_TSP=0 omo`는 원래 omo 화면을 열고, `omo remove /이/폴더/경로`는 플러그인을 제거합니다.
+
+플러그인은 시작 중인 omo 프로세스를 omo-tsp로 바꿉니다. 그래서 omo-tsp를 직접 실행할 때와 다음이 다릅니다.
+
+- omo가 한 번 로드된 뒤 넘기므로 시작이 약 0.3초 늦습니다.
+- Tern을 재시작했을 때 세션이 자동으로 재개되지 않습니다. omo가 재개 토큰(OSC 7577)을 플러그인보다 먼저 가져갑니다.
+- 저장된 세션이 없는 폴더에서 `omo -c`는 원래 omo로 열립니다.
+- Windows에서는 실행 중인 프로세스를 바꿀 수 없어 원래 omo 화면이 뜹니다.
+- 저장된 세션을 여는 기능은 omo 문서에 없는 `session-holders/*/start.claim` 파일에 의존합니다. omo를 업데이트한 뒤
+  `omo -c`를 확인하세요.
+
 | 키 | 동작 |
 | --- | --- |
 | Enter | 전송; omo 실행 중에는 현재 turn에 steer |

@@ -167,6 +167,26 @@ falls back to running omo with the same arguments.
 For the local Tern shortcut, the shell function routes session options such as `omo --continue` and
 `omo --resume` to this client. A plain message, `omo update` and `-p` remain with the original omo CLI.
 
+### As an omo plugin
+
+```sh
+bun install                      # a local path does not install dependencies by itself
+omo install /path/to/this/folder
+```
+
+In a Tern pane, `omo` then opens omo-tsp, with or without `-c`, `-r`, `--session`, `--model`, `--provider` and
+`--thinking`. Everything else (a message, `-p`, `omo update`), and every start outside Tern, stays in omo.
+`OMO_TSP=0 omo` opens omo's own screen; `omo remove /path/to/this/folder` uninstalls the plugin.
+
+The plugin replaces the starting omo process with omo-tsp, so these differ from running omo-tsp directly:
+
+- The start takes about 0.3 s longer, since omo loads once before it hands over.
+- Tern cannot resume the session by itself after a restart: omo takes the resume token (OSC 7577) before plugins load.
+- `omo -c` in a folder with no saved session stays in omo.
+- On Windows omo keeps its own screen, because a running process cannot be replaced there.
+- Opening a saved session relies on omo's `session-holders/*/start.claim` file, which omo does not document. Check
+  `omo -c` after an omo update.
+
 | Key | Does |
 | --- | --- |
 | Enter | Send; while omo works, steer the running turn |

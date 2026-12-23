@@ -8,6 +8,14 @@
   "bin": {
     "omo-tsp": "src/main.ts"
   },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/plugin.ts"
+    ]
+  },
   "scripts": {
     "start": "bun src/main.ts",
     "test": "bun test",

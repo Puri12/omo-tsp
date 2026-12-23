@@ -80,6 +80,9 @@ const TASK_LOG_MS = 1500;
 /** How many times a surface Tern dropped is opened again before omo-tsp stops trying. */
 const REOPEN_LIMIT = 3;
 
+// The omo plugin runs omo-tsp on omo's own binary with this set; the omo started below must be omo again.
+delete process.env.BUN_BE_BUN;
+
 const args = process.argv.slice(2);
 const command = process.env.OMO_TSP_COMMAND ?? 'omo';
 /** `-r`/`--resume` is omo's terminal session picker; omo-tsp opens its own instead, so omo's rpc mode never sees it. */

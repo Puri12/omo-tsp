@@ -164,13 +164,20 @@ TSP handshake가 없는 환경에서는 같은 인자로 원래 omo를 실행합
 ### omo 플러그인으로 쓰기
 
 ```sh
-bun install                 # 로컬 경로로 설치하면 의존성이 자동으로 깔리지 않습니다
+omo install git:git@github.com:Puri12/omo-tsp-plugin
+```
+
+로컬 폴더로 설치할 때는 의존성을 먼저 설치하세요. omo는 git과 npm으로 설치할 때만 자동으로 설치합니다.
+
+```sh
+bun install
 omo install /이/폴더/경로
 ```
 
 이후 Tern에서 `omo`를 실행하면 omo-tsp가 열립니다. `-c`, `-r`, `--session`, `--model`, `--provider`,
 `--thinking`을 붙여도 같습니다. 메시지, `-p`, `omo update` 같은 나머지 실행과 Tern 밖에서의 실행은 원래 omo로
-남습니다. `OMO_TSP=0 omo`는 원래 omo 화면을 열고, `omo remove /이/폴더/경로`는 플러그인을 제거합니다.
+남습니다. `OMO_TSP=0 omo`는 원래 omo 화면을 열고, 설치할 때 쓴 주소로 `omo remove`를 실행하면
+플러그인이 제거됩니다.
 
 플러그인은 시작 중인 omo 프로세스를 omo-tsp로 바꿉니다. 그래서 omo-tsp를 직접 실행할 때와 다음이 다릅니다.
 

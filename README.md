@@ -170,13 +170,19 @@ For the local Tern shortcut, the shell function routes session options such as `
 ### As an omo plugin
 
 ```sh
-bun install                      # a local path does not install dependencies by itself
+omo install git:git@github.com:Puri12/omo-tsp-plugin
+```
+
+From a local clone, install the dependencies first; omo does that only for git and npm sources:
+
+```sh
+bun install
 omo install /path/to/this/folder
 ```
 
 In a Tern pane, `omo` then opens omo-tsp, with or without `-c`, `-r`, `--session`, `--model`, `--provider` and
 `--thinking`. Everything else (a message, `-p`, `omo update`), and every start outside Tern, stays in omo.
-`OMO_TSP=0 omo` opens omo's own screen; `omo remove /path/to/this/folder` uninstalls the plugin.
+`OMO_TSP=0 omo` opens omo's own screen; `omo remove` with the same source uninstalls the plugin.
 
 The plugin replaces the starting omo process with omo-tsp, so these differ from running omo-tsp directly:
 

@@ -79,7 +79,8 @@ export function planLaunch(argv: readonly string[], env: NodeJS.ProcessEnv, exec
    if (!chat) return undefined;
    const claim = chat.savedSession && env.SENPI_CODING_AGENT_DIR ? findClaim(join(env.SENPI_CODING_AGENT_DIR, 'sessions'), pid) : undefined;
    if (chat.savedSession && !claim) return undefined;
-   const next: Record<string, string> = { OMO_TSP_COMMAND: execPath };
+   // The installed omo, not `execPath` (its unpacked runtime): omo's self-update overwrites the file it was started from.
+   const next: Record<string, string> = { OMO_TSP_COMMAND: env.OMO_INSTALLED_LAUNCHER ?? execPath };
    for (const [name, value] of Object.entries(env)) if (value !== undefined) next[name] = value;
    return {
       file: execPath,

@@ -48,6 +48,7 @@ describe('planLaunch', () => {
       expect(launch?.file).toBe('/omo/omo');
       expect(launch?.argv).toEqual(['/omo/omo', '/tsp/main.ts', '--model', 'a/b']);
       expect(launch?.env).toMatchObject({ OMO_TSP_COMMAND: '/omo/omo', OMO_TSP_ACTIVE: '1', BUN_BE_BUN: '1', TERN_PANE: '7' });
+      expect(plan([], { OMO_INSTALLED_LAUNCHER: '/bin/omo' })?.env.OMO_TSP_COMMAND).toBe('/bin/omo');
       expect(plan([], { OMO_TSP_COMMAND: '/my/omo' })?.env.OMO_TSP_COMMAND).toBe('/my/omo');
    });
 

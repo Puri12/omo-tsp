@@ -82,7 +82,15 @@ export class OmoRpc {
    }
 
    static async start(command: string, args: readonly string[], cwd: string): Promise<OmoRpc> {
-      const child = spawn(command, ['--mode', 'rpc', ...args], { cwd, stdio: 'pipe', env: childEnv(process.env) });
+      const child = spawn(command, ['--mode', 'rpc', ...args], {
+         cwd,
+         stdio: 'pipe',
+         env: childEnv(process.env),
+         // Its own session, so nothing omo runs can take the terminal: an interactive shell (`zsh -ic`) under omo
+         // would leave omo-tsp in the background, where its next key read stops it (SIGTTIN). Windows has no such
+         // job control, and there `detached` opens a console window.
+         detached: process.platform !== 'win32',
+      });
       await new Promise<void>((resolve, reject) => {
          child.once('spawn', resolve);
          child.once('error', reject);

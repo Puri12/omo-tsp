@@ -28,7 +28,8 @@ export function extensionCommand(commands: unknown, name: string): ExtensionComm
 }
 
 export async function argumentChoices(command: ExtensionCommand): Promise<PickItem[]> {
-   const host = Bun.spawn([process.execPath, HOST, command.path, command.name, ''], { stdout: 'pipe', stderr: 'ignore', timeout: HOST_TIMEOUT_MS });
+   // As an omo plugin, `process.execPath` is omo's binary, which is a Bun only with `BUN_BE_BUN`.
+   const host = Bun.spawn([process.execPath, HOST, command.path, command.name, ''], { env: { ...process.env, BUN_BE_BUN: '1' }, stdout: 'pipe', stderr: 'ignore', timeout: HOST_TIMEOUT_MS });
    const output = await new Response(host.stdout).text();
    let items: unknown;
    try {

@@ -2,6 +2,7 @@
  * omo's structured `question` request (one or more questions, each with choices, several picks or a typed answer)
  * as the state of Tern's `questions` node, and the `answers` omo takes back.
  */
+import type { Key } from '@stencil-hq/tern';
 import type { Editable } from './draft.ts';
 
 export interface Question {
@@ -29,6 +30,8 @@ export interface QuestionDialog {
    /** `comment` once the questions are answered: an optional free-text note goes with the answers. */
    stage: 'questions' | 'comment';
    comment: Editable;
+   /** Digits just pressed as picks, and the picks before them: text typed right after takes them back as its start. */
+   digits?: { text: string; before: string[] };
 }
 
 export type QuestionAnswers = Record<string, { selected: string[]; text?: string }>;
@@ -57,6 +60,7 @@ export function questionDialog(id: string, title: string, questions: Question[])
 
 /** After the last question: the comment field, empty, before the answers are sent. */
 export function openComment(dialog: QuestionDialog): void {
+   dialog.digits = undefined;
    dialog.stage = 'comment';
    dialog.comment = { text: '', cursor: 0 };
 }
@@ -73,6 +77,7 @@ export const currentQuestion = (dialog: QuestionDialog): Question | undefined =>
 export function setQuestionStep(dialog: QuestionDialog, step: number): void {
    const next = Math.max(0, Math.min(dialog.questions.length - 1, step));
    if (next === dialog.step) return;
+   dialog.digits = undefined;
    const leaving = currentQuestion(dialog);
    if (leaving) dialog.texts[leaving.id] = dialog.text;
    dialog.step = next;
@@ -93,10 +98,38 @@ export function pickChoice(dialog: QuestionDialog, index: number): void {
       : [label];
 }
 
+/**
+ * A digit pressed before any text picks its choice at once; false when the key is not such a pick. The digit is
+ * remembered until another key, so `2` picks and `2nd one, please` is an answer in words.
+ */
+export function pickDigit(dialog: QuestionDialog, key: Key): boolean {
+   const question = currentQuestion(dialog);
+   if (!question || dialog.text || key.ctrl || key.alt || key.meta || key.name === 'paste' || !/^[1-9]$/.test(key.text ?? '')) return false;
+   const index = Number(key.text) - 1;
+   if (index >= question.options.length) return false;
+   const digits = dialog.digits ?? { text: '', before: dialog.selected[question.id] ?? [] };
+   pickChoice(dialog, index);
+   dialog.digits = { ...digits, text: digits.text + key.text };
+   return true;
+}
+
+/** Text follows the digits just pressed: they start the typed answer, and their picks are undone. Returns their length. */
+export function digitsToText(dialog: QuestionDialog): number {
+   const question = currentQuestion(dialog);
+   const digits = dialog.digits;
+   dialog.digits = undefined;
+   if (!question || !digits) return 0;
+   dialog.selected[question.id] = digits.before;
+   dialog.text = digits.text;
+   dialog.cursor = digits.text.length;
+   return digits.text.length;
+}
+
 /** Takes the picks Tern reports for a question (`change` value: a label or, for `multi`, labels). */
 export function setPicked(dialog: QuestionDialog, questionId: string, value: unknown): void {
    const question = dialog.questions.find(q => q.id === questionId);
    if (!question) return;
+   dialog.digits = undefined;
    const values = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string');
    const labels = values.filter(v => question.options.some(o => o.label === v));
    dialog.selected[question.id] = question.multiSelect ? labels : labels.slice(-1);

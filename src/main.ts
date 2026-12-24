@@ -29,14 +29,14 @@ import { ClipboardPaste, DISABLE_PASTE_EVENTS, ENABLE_PASTE_EVENTS, PasteFiltere
 import { OmoRpc, type UiResponse } from './rpc.ts';
 import { followTaskLog, forgetTaskLog, listSessions, shouldFollowReplacement, taskLogCursor, type TaskLogCursor } from './sessions.ts';
 import { resumeArgs, resumeSequence, type ResumeReport } from './resume.ts';
-import { autoTitle } from './title.ts';
+import { autoTitle, tabTitle } from './title.ts';
 import { argumentChoices, extensionCommand } from './arguments.ts';
 import { pathEntries, projectFiles } from './files.ts';
 import { HOTKEYS, commandsAfter, forkItems, parseLocal, sessionSummary, showsSomething, treeItems, trustItems, widgetCommand, type LocalCommand } from './commands.ts';
 import { TAPE_ID, TRAY_ID, fleetItems, trayAction as applyTrayAction, type TrayState } from './fleet.ts';
 import { changesStats, debounced } from './stats.ts';
 import { loadFastMode, modelChangeCancelled, resyncModel, switchModel, switchThinking } from './switch.ts';
-import { currentQuestion, openComment, pickChoice, questionAnswers, questionResponse, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
+import { currentQuestion, digitsToText, openComment, pickDigit, questionAnswers, questionResponse, setPicked, setQuestionStep, type QuestionDialog } from './questions.ts';
 import { CLEAR_STATUS, runState, statusSequence, turnEnd, type TurnEnd } from './status.ts';
 import {
    applyEvent,
@@ -79,6 +79,9 @@ const FILES_FRESH_MS = 10_000;
 const TASK_LOG_MS = 1500;
 /** How many times a surface Tern dropped is opened again before omo-tsp stops trying. */
 const REOPEN_LIMIT = 3;
+
+// The omo plugin runs omo-tsp on omo's own binary with this set; the omo started below must be omo again.
+delete process.env.BUN_BE_BUN;
 
 const args = process.argv.slice(2);
 const command = process.env.OMO_TSP_COMMAND ?? 'omo';
@@ -145,7 +148,7 @@ if (!session) {
    let ready = false;
    let exited = false;
    let focused: string | null | undefined;
-   let title: string | undefined;
+   let reportedTitle: string | undefined;
    /** The name the first prompt earns once its turn ends; omo's own auto-title never runs over rpc. */
    let pendingTitle: string | undefined;
    let lastTurn: TurnEnd | undefined;
@@ -163,6 +166,12 @@ if (!session) {
       if (dialog?.method === 'question' && dialog.stage === 'comment') return { id: DIALOG_EDITOR_ID, field: dialog.comment };
       const question = dialog?.method === 'question' ? currentQuestion(dialog) : undefined;
       return question && dialog ? { id: questionInputId(question.id), field: dialog as QuestionDialog } : undefined;
+   };
+
+   /** Text is about to enter `field`: digits just pressed as a question's picks become its start; returns their length. */
+   const startText = (field: Editable): number => {
+      const dialog = transcript.dialogs[0];
+      return dialog?.method === 'question' && field === dialog ? digitsToText(dialog) : 0;
    };
 
    /** Hints Tern that finished blocks will not change, so its retention may trim old ones; again after one changes. */
@@ -185,10 +194,8 @@ if (!session) {
       settleBlocks();
       const focus = picker && picker.kind !== 'command' ? null : (dialogField()?.id ?? COMPOSER_ID);
       if (focus !== focused) surface.focus((focused = focus));
-      if (transcript.title !== title) {
-         title = transcript.title;
-         process.stdout.write(`\x1b]2;${title ? `omo · ${title}` : 'omo'}\x07`);
-      }
+      const title = tabTitle(transcript.title, pendingTitle);
+      if (title !== reportedTitle) process.stdout.write(`\x1b]2;${(reportedTitle = title)}\x07`);
       const status = statusSequence(runState(transcript, lastTurn));
       if (status !== reportedStatus) process.stdout.write((reportedStatus = status));
    };
@@ -201,6 +208,7 @@ if (!session) {
       write: data => process.stdout.write(data),
       text: text => {
          const { id, field } = dialogField() ?? { id: COMPOSER_ID, field: draft };
+         startText(field);
          remember(id, field);
          field.text = field.text.slice(0, field.cursor) + text + field.text.slice(field.cursor);
          field.cursor += text.length;
@@ -332,15 +340,17 @@ if (!session) {
             if (event.type === 'agent_settled') {
                lastTurn = turnEnd(transcript);
                const name = pendingTitle;
-               pendingTitle = undefined;
-               if (name && !transcript.title) {
+               if (!name || transcript.title) pendingTitle = undefined;
+               else
                   omo.setSessionName(name)
                      .then(() => {
                         transcript.title = name;
-                        schedule();
                      })
-                     .catch(report('Naming the session'));
-               }
+                     .catch(report('Naming the session'))
+                     .finally(() => {
+                        pendingTitle = undefined;
+                        schedule();
+                     });
             }
             // Each assistant message moves the context meter and cost mid-turn; a manual /compact settles no turn.
             if (changesStats(event)) {
@@ -429,14 +439,16 @@ if (!session) {
          }
          case 'question': {
             const question = currentQuestion(dialog);
-            const digit = Number(key.text);
             const last = dialog.step >= dialog.questions.length - 1;
             if (key.name === 'tab') setQuestionStep(dialog, dialog.step + (key.shift ? -1 : 1));
             else if (key.name === 'enter' && !key.shift && !key.alt) {
                if (last) finishQuestions(dialog);
                else setQuestionStep(dialog, dialog.step + 1);
-            } else if (!dialog.text && Number.isInteger(digit) && digit >= 1 && digit <= 9 && !key.ctrl && !key.alt) pickChoice(dialog, digit - 1);
-            else if (question) edit(questionInputId(question.id), dialog, key);
+            } else if (question && !pickDigit(dialog, key)) {
+               if ((key.text !== undefined || key.name === 'enter') && !key.ctrl && !key.meta) startText(dialog);
+               else dialog.digits = undefined;
+               edit(questionInputId(question.id), dialog, key);
+            }
             return;
          }
          case 'confirm':
@@ -879,7 +891,8 @@ if (!session) {
 
    const deliver = (trimmed: string, delivery: Parameters<OmoRpc['prompt']>[1], images: Parameters<OmoRpc['prompt']>[2]): void => {
       if (!rpc) return;
-      if (!transcript.title && !pendingTitle) pendingTitle = autoTitle(trimmed);
+      const named = !transcript.title && !pendingTitle ? autoTitle(trimmed) : undefined;
+      if (named) pendingTitle = named;
       rpc.prompt(trimmed, delivery, images)
          .then(() => {
             // An extension command that showed nothing most likely opened a terminal-only screen (`ctx.ui.custom()`),
@@ -888,7 +901,11 @@ if (!session) {
             commandShown = undefined;
             schedule();
          })
-         .catch(report('Sending the prompt'));
+         .catch(error => {
+            // A prompt omo never took names nothing; the next one does.
+            if (named && pendingTitle === named) pendingTitle = undefined;
+            report('Sending the prompt')(error);
+         });
    };
 
    /** Takes every queued message back into the composer, ahead of what is already there, as omo's TUI does. */
@@ -1047,9 +1064,10 @@ if (!session) {
             openHotkeys();
             return true;
          }
+         const shift = event.text ? startText(field) : 0;
          remember(event.id, field);
-         field.text = field.text.slice(0, event.from) + event.text + field.text.slice(event.to);
-         field.cursor = event.cursor;
+         field.text = field.text.slice(0, event.from + shift) + event.text + field.text.slice(event.to + shift);
+         field.cursor = event.cursor + shift;
          if (field === draft) syncCommandPicker().catch(report('Listing commands'));
          return true;
       }

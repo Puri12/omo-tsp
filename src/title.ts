@@ -12,6 +12,15 @@ const TRAILING = /[\s.!?,;:~]+$/u;
 const MAX_CHARS = 48;
 
 /**
+ * The tab's name (OSC 2). Without one Tern shows the command that started the pane (`zsh -ic omo`), so an unnamed
+ * session is plain `omo`, and one whose first turn still runs already carries the name it is about to get.
+ */
+export function tabTitle(title: string | undefined, pending: string | undefined): string {
+   const name = title || pending;
+   return name ? `omo · ${name}` : 'omo';
+}
+
+/**
  * A session title made from the first prompt. omo's own auto-title never runs in rpc mode: its extensions write
  * context messages before the session starts, and omo reads any context message as a resumed session and leaves
  * its title alone. Undefined when the prompt should not name a session: a command, a greeting, or nothing to show.

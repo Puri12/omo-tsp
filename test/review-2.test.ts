@@ -80,6 +80,17 @@ describe('#3 job widgets in the tray peek', () => {
       expect(dock).toContain('[vite] page reload src/main.ts');
    });
 
+   test('a widget omo gives up (`skipped`) takes its last output with it, not the job', () => {
+      const t = emptyTranscript();
+      const widget = (job: object) => ev({ type: 'extension_event', name: 'job_widget_state', data: { v: 1, sessionId: 's', jobs: [{ id: 'bash_1', kind: 'bash', updatedAtMs: 1000, ...job }] } });
+      applyEvent(t, ev({ type: 'background_set', items: [{ kind: 'bash_session', id: 'bash_1', description: 'ticker', startedAtMs: 500 }] }), 500);
+      applyEvent(t, widget({ state: 'pending', view: { title: 'ticker', stage: 'tick 9', blocks: [], lines: 9 } }), 1000);
+      expect(fleetItems(t, new Set())[0]?.doing).toBe('tick 9');
+      applyEvent(t, widget({ state: 'skipped' }), 1500);
+      expect(fleetItems(t, new Set())[0]).toMatchObject({ doing: 'ticker', status: 'running' });
+      expect(fleetItems(t, new Set())[0]?.widget).toBeUndefined();
+   });
+
    test('tray.thread on a job opens its closer look', () => {
       const t = emptyTranscript();
       applyEvent(t, jobWidget, 1000);

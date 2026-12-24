@@ -95,9 +95,7 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
 - [x] #9 시작 시 `set_client_info { width, capabilities }`로 `interactive_user` role 선언(기존 4개 capability와 env
   `SENPI_/OMO_RPC_CLIENT_CAPABILITIES` 병합분 유지). 사람의 `prompt`/`steer`/`follow_up`이 `"user"` attribution이
   되어 omo.js `input` 훅의 `ulw`/`ultrawork`, `team`, `hyperplan`, `mass-ulw`, `ulw-loop/plan/research` 키워드 확장이 발동
-- 미착수(2차 리뷰 잔여): tray
-  elapsed age를 매 frame 재전송,
-  5.1.169 전체 QA(handoff block 접기는 #20에서 완료)
+- 미착수(2차 리뷰 잔여): tray elapsed age를 매 frame 재전송
 
 ### Phase 7 — 3차 리뷰 (이슈 #13~#17)
 
@@ -126,6 +124,17 @@ compaction, retry, fallback, custom wake가 표시되는 것을 확인했습니�
   보내고 `total`은 전체 개수 유지. 항목이 많은 picker도 매 frame 전체 목록을 직렬화하지 않음
 
 4차 리뷰 결과: 143개 테스트 통과, snapshot 1개 통과, `tsc --noEmit` 통과. 실제 omo/Tern QA는 리뷰어 몫
+
+### Phase 9 — omo 5.1.180 점검
+
+- [x] 5.1.149와 5.1.180의 `rpc.md`·`extensions.md`·CHANGELOG 비교: omo-tsp가 쓰는 명령·이벤트 중 없어지거나 이름이 바뀐 것 없음.
+  `todo` 도구는 `op`만으로도 호출되지만(`{"op":"done"}`) 결과의 `phases`가 그대로라 카드와 HUD에 영향 없음
+- [x] 질문 창에서 숫자로 시작하는 글의 첫 숫자가 선택지를 골라 버리던 문제: 숫자는 바로 고르되 다음 입력이 글이면 고르기 전으로
+  되돌리고 숫자를 글 앞에 넣음(시간으로 판단하지 않음). 없는 번호와 붙여넣은 숫자는 글로 받음
+- [x] 탭 이름이 실행 명령(`zsh -ic omo`)으로 남던 문제: 제목이 처음부터 없으면 OSC 2를 보내지 않았고, 이름은 첫 턴이 끝나야 생겼음.
+  시작할 때 `omo`, 첫 prompt를 보내면 바로 그 이름을 표시. omo가 받지 않은 prompt는 이름으로 남기지 않음
+- [x] omo가 거둔 job widget(`skipped`)의 마지막 출력이 끝난 셸 카드에 계속 남던 문제
+- [x] Write 카드가 파일 끝 줄바꿈을 한 줄로 세던 문제
 
 ## 남은 업무
 
@@ -305,6 +314,25 @@ Tern composer에 시나리오 이름을 입력합니다.
 bun test
 bun run typecheck
 ```
+
+omo 5.1.180 / Tern 1.0.1 QA(2026-12-22) 결과:
+
+- 151개 테스트 통과, snapshot 1개 통과, `tsc --noEmit` 통과
+- 격리된 Tern(`tern serve`, 별도 `TERN_DAEMON_SOCKET`)과 실제 모델: 스트리밍, todo·read·edit·write·eval 카드, 펼친 diff, 백그라운드
+  subagent batch 2개, 구조화 질문(숫자 선택, 숫자로 시작하는 글), 모델 전환(`scope: session`), `--continue`, `/resume`, 백그라운드 셸
+- 질문 창 붙여넣기는 fake omo와 `tern send paste`로 확인. 이미지는 `tern serve`가 붙여넣기를 전달하지 않아 문서의 OSC 5522 packet을
+  직접 넣어 첨부 → 썸네일 → 모델 답까지 확인
+- 확인하지 않음: compaction, 모델 fallback, foreground subagent, subagent 중단, `/fork`·`/tree`·`/clone`, 플러그인 화면, Tern 재시작 resume
+
+### Phase 10 — omo 플러그인과 종료 문제
+
+- [x] omo 플러그인: Tern에서 `omo`를 실행하면 시작 중인 omo 프로세스가 omo-tsp로 바뀜(`src/plugin.ts`, `src/handoff.ts`).
+  저장된 세션은 omo가 남긴 `start.claim`을 풀고 그 세션 파일로 엶
+- [x] omo가 `timeout … zsh -ic …` 같은 대화형 셸을 돌리면 omo-tsp가 `SIGTTIN`으로 멈추고 창이 닫히던 문제: omo를 별도 터미널
+  세션에서 실행
+
+실제 omo 5.1.180·5.1.188과 가짜 모델, Linux QA(2026-12-23): 새 대화, `-c`, `-r`, Tern 밖, `OMO_TSP=0`. 5.1.180에서만 확인: `-p`,
+메시지, 창 닫기·강제 종료 뒤 남는 프로세스 없음. 확인하지 않음: macOS, Windows, 첫 번째로 보고된 종료의 원인(재현되지 않음)
 
 로드맵 완료 시점(2026-12-08) 결과:
 
